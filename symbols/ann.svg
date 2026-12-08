@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- placeholder: replace with the real symbol; #boundary is a drawing aid, #symbol is drawn -->
+  <rect id="boundary" x="0" y="0" width="24" height="24" fill="rgb(150,255,0)" stroke="none" />
+  <path id="symbol"
+        d="M 12 2.5 L 21.5 12 L 12 21.5 L 2.5 12 Z
+           M 12 5.4 L 5.4 12 L 12 18.6 L 18.6 12 Z
+           M 12 9.5 L 14.5 12 L 12 14.5 L 9.5 12 Z"
+        fill="rgb(0,0,0)" stroke="none" fill-rule="evenodd" />
+</svg>

@@ -1,0 +1,22 @@
+[
+  {"id": "TOT", "name": "Totalsondering", "symbol": "symbols/tot.svg", "order": 1},
+  {"id": "DRT", "name": "Dreietrykksondering", "symbol": "symbols/drt.svg", "order": 2},
+  {"id": "RAM", "name": "Ramsondering", "symbol": "symbols/ram.svg", "order": 3},
+  {"id": "ENK", "name": "Enkel sondering", "symbol": "symbols/enk.svg", "order": 4},
+  {"id": "DRE", "name": "Dreiesondering", "symbol": "symbols/dre.svg", "order": 5},
+  {"id": "CPTU", "name": "Trykksondering (CPTU)", "symbol": "symbols/cpt.svg", "order": 6},
+  {"id": "SPT", "name": "Standard penetrasjonstest (SPT)", "symbol": "symbols/spt.svg", "order": 7},
+  {"id": "ELS", "name": "Elektrisk sondering", "symbol": "symbols/els.svg", "order": 8},
+  {"id": "PRV", "name": "Prøveserie", "symbol": "symbols/prv.svg", "order": 9, "slot": "above"},
+  {"id": "VNG", "name": "Vingeboring", "symbol": "symbols/vng.svg", "order": 10},
+  {"id": "FJB", "name": "Fjellkontrollboring", "symbol": "symbols/brb.svg", "order": 11},
+  {"id": "BRG", "name": "Berg i dagen", "symbol": "symbols/brg.svg", "order": 12},
+  {"id": "PRG", "name": "Prøvegrop", "symbol": "symbols/prg.svg", "order": 13},
+  {"id": "PRB", "name": "Prøvebelastning", "symbol": "symbols/prb.svg", "order": 14},
+  {"id": "PER", "name": "Permeabilitetsmåling", "symbol": "symbols/per.svg", "order": 15},
+  {"id": "STN", "name": "Setningsmåling", "symbol": "symbols/stn.svg", "order": 16},
+  {"id": "VPR", "name": "Vannprøve", "symbol": "symbols/vpr.svg", "order": 17},
+  {"id": "POR", "name": "Poretrykksmåler", "symbol": "symbols/por.svg", "order": 20, "slot": "below"},
+  {"id": "VST", "name": "Vannstandsmåling", "symbol": "symbols/vst.svg", "order": 21},
+  {"id": "ANN", "name": "Annet", "symbol": "symbols/ann.svg", "order": 30}
+]

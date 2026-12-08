@@ -1,0 +1,225 @@
+// Point list: inline editing, two-way selection, sort/filter, renumbering, find/replace, warnings, Z from DTM.
+import { app, on, edit, $, el, fmt, num, toast, imageById, mapToPixel, methodById, sortMethods } from './state.js';
+import { methodIcon, select, deleteSelected } from './digitize.js';
+import { batchSuggest } from './ocr.js';
+
+const COLS = [['id', 'ID'], ['methods', 'Metode'], ['E', 'Ø', 1], ['N', 'N', 1], ['Z', 'Z', 1], ['source', 'Kilde'], ['verified', 'Verif.'], ['note', 'Merknad']];
+let sort = { key: null, dir: 1 }, filter = { method: '', source: '', text: '' }, anchor = null;
+const ui = {};
+
+export function initTable() {
+  const tab = $('#tab-points'), s = app.doc.settings;
+  ui.method = el('select', { onchange: (e) => { filter.method = e.target.value; render(); } });
+  ui.source = el('select', { onchange: (e) => { filter.source = e.target.value; render(); } });
+  ui.text = el('input', { type: 'search', placeholder: 'Søk ID/merknad', oninput: (e) => { filter.text = e.target.value.toLowerCase(); render(); } });
+  ui.prefix = el('input', { type: 'text', value: s.idPrefix, size: 4, onchange: (e) => (app.doc.settings.idPrefix = e.target.value) });
+  ui.start = el('input', { type: 'text', value: String(s.idStart), size: 4, onchange: (e) => (app.doc.settings.idStart = num(e.target.value) ?? 1) });
+  ui.find = el('input', { type: 'text', placeholder: 'Finn', size: 8 });
+  ui.repl = el('input', { type: 'text', placeholder: 'Erstatt med', size: 8 });
+  ui.regex = el('input', { type: 'text', value: s.idRegex, onchange: (e) => (app.doc.settings.idRegex = e.target.value) });
+  ui.radius = el('input', { type: 'text', value: String(s.idRadius), size: 4, onchange: (e) => (app.doc.settings.idRadius = num(e.target.value) ?? 30) });
+  ui.ocr = el('input', { type: 'checkbox', checked: s.ocr, onchange: (e) => (app.doc.settings.ocr = e.target.checked) });
+  ui.ask = el('input', { type: 'checkbox', checked: s.askId, onchange: (e) => (app.doc.settings.askId = e.target.checked) });
+  ui.warn = el('div', { class: 'pts-warn' });
+  ui.table = el('table', { id: 'pts-table' });
+  ui.wrap = el('div', { class: 'table-wrap' }, ui.table);
+  tab.append(
+    el('div', { class: 'pts-tools' },
+      el('div', { class: 'row' }, 'Metode', ui.method, 'Kilde', ui.source, ui.text),
+      el('div', { class: 'row' },
+        el('button', { class: 'small', onclick: () => batchSuggest(), title: 'PDF-tekst / OCR / autonummer, med gjennomgang før noe endres' }, 'Foreslå ID for alle punkter uten ID'),
+        el('button', { class: 'small', onclick: () => dtm(true) }, 'Z fra DTM (valgte)'),
+        el('button', { class: 'small', onclick: () => dtm(false) }, 'Z fra DTM (alle)')),
+      el('details', {}, el('summary', {}, 'Nummerering og søk/erstatt'),
+        el('div', { class: 'row' }, 'Prefiks', ui.prefix, 'Start', ui.start,
+          el('button', { class: 'small', onclick: () => renumber(false), title: 'Alle synlige punkt, i tabellrekkefølge' }, 'Nummerer alle'),
+          el('button', { class: 'small', onclick: () => renumber(true), title: 'Valgte punkt, i den rekkefølgen de ble klikket' }, 'Nummerer valgte i klikkrekkefølge')),
+        el('div', { class: 'row' }, ui.find, ui.repl, el('button', { class: 'small', onclick: findReplace }, 'Erstatt i ID'))),
+      el('details', {}, el('summary', {}, 'ID-gjenkjenning'),
+        el('div', { class: 'field' }, el('span', {}, 'Mønster (regex)'), ui.regex),
+        el('div', { class: 'field' }, el('span', {}, 'Søkeradius (pt)'), ui.radius),
+        el('label', { class: 'row' }, ui.ocr, 'OCR (Tesseract) på rasterbilder'),
+        el('label', { class: 'row' }, ui.ask, 'Spør om ID for hvert nytt punkt'),
+        el('p', { class: 'note' }, 'Vektor-PDF: nærmeste tekst som passer mønsteret. Raster: OCR rundt punktet. Ellers neste nummer. Forslag er bare forslag – Enter bekrefter.')),
+      el('div', { class: 'row' },
+        el('button', { class: 'small', onclick: () => setVerified(true) }, 'Merk valgte verifisert'),
+        el('button', { class: 'small', onclick: () => setVerified(false) }, 'Fjern verifisert'),
+        el('button', { class: 'small danger', onclick: deleteSelected }, 'Slett valgte'),
+        el('span', { class: 'note', id: 'sel-count' })),
+      ui.warn),
+    ui.wrap,
+  );
+  on('change', render);
+  on('selection', ({ fromMap }) => { markSelection(); if (fromMap) scrollToSelection(); });
+  on('settings-loaded', syncSettings);
+  render();
+}
+
+function syncSettings() {
+  const s = app.doc.settings;
+  ui.prefix.value = s.idPrefix; ui.start.value = String(s.idStart); ui.regex.value = s.idRegex; ui.radius.value = String(s.idRadius);
+  ui.ocr.checked = s.ocr; ui.ask.checked = s.askId;
+}
+
+const sourceName = (p) => (p.sourceImage ? imageById(p.sourceImage)?.name ?? '?' : 'Kart');
+
+function visible() {
+  let pts = app.doc.points.filter((p) =>
+    (!filter.method || p.methods.includes(filter.method)) &&
+    (!filter.source || (filter.source === '_map' ? !p.sourceImage : p.sourceImage === filter.source)) &&
+    (!filter.text || `${p.id} ${p.idSuggestion ?? ''} ${p.note}`.toLowerCase().includes(filter.text)));
+  if (sort.key) {
+    const val = (p) => (sort.key === 'methods' ? sortMethods(p.methods).join('+') : sort.key === 'source' ? sourceName(p) : p[sort.key] ?? '');
+    const coll = new Intl.Collator('nb', { numeric: true });
+    pts = [...pts].sort((a, b) => {
+      const x = val(a), y = val(b);
+      return sort.dir * (typeof x === 'number' && typeof y === 'number' ? x - y : coll.compare(String(x), String(y)));
+    });
+  }
+  return pts;
+}
+
+function render() {
+  if (!ui.table) return;
+  $('#point-count').textContent = app.doc.points.length ? `(${app.doc.points.length})` : '';
+  const keep = document.activeElement?.dataset?.key;
+  ui.method.replaceChildren(el('option', { value: '' }, 'Alle'), ...app.methods.map((m) => el('option', { value: m.id, selected: filter.method === m.id }, m.id)));
+  ui.source.replaceChildren(el('option', { value: '' }, 'Alle'), el('option', { value: '_map', selected: filter.source === '_map' }, 'Kart (direkte)'),
+    ...app.doc.images.map((i) => el('option', { value: i.id, selected: filter.source === i.id }, i.name)));
+  // Warnings: duplicate and missing IDs.
+  const count = new Map();
+  app.doc.points.forEach((p) => p.id && count.set(p.id.toUpperCase(), (count.get(p.id.toUpperCase()) ?? 0) + 1));
+  const dups = [...count].filter(([, n]) => n > 1).map(([id]) => id);
+  const missing = app.doc.points.filter((p) => !p.id).length;
+  ui.warn.textContent = [dups.length ? `⚠ Like ID-er: ${dups.join(', ')}` : '', missing ? `⚠ ${missing} punkt uten bekreftet ID` : ''].filter(Boolean).join('   ');
+  const pts = visible();
+  ui.table.replaceChildren(
+    el('thead', {}, el('tr', {}, COLS.map(([k, label, isNum]) => el('th', { class: `sortable${isNum ? ' num' : ''}`, onclick: () => { sort = { key: k, dir: sort.key === k ? -sort.dir : 1 }; render(); } }, label + (sort.key === k ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''))))),
+    el('tbody', {}, pts.map((p) => row(p, dups))),
+  );
+  if (keep) ui.table.querySelector(`[data-key="${CSS.escape(keep)}"]`)?.focus();
+  markSelection();
+}
+
+function row(p, dups) {
+  const input = (key, value, opts = {}) => el('input', { type: 'text', value: value ?? '', 'data-key': `${p.uid}:${key}`, ...opts });
+  const idIn = input('id', p.id || p.idSuggestion || '', {
+    class: !p.id && p.idSuggestion ? 'suggest' : !p.id ? 'missing' : dups.includes(p.id.toUpperCase()) ? 'dup' : '',
+    title: !p.id && p.idSuggestion ? 'Forslag – trykk Enter for å bekrefte' : '',
+    onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); setId(p, e.target.value); } },
+    onchange: (e) => setId(p, e.target.value),
+  });
+  const coord = (key) => input(key, fmt(p[key], key === 'Z' ? 2 : 2), { onchange: (e) => setCoord(p, key, e.target.value) });
+  return el('tr', { 'data-uid': p.uid, onclick: (e) => rowClick(e, p) },
+    el('td', {}, idIn),
+    el('td', {}, el('div', { class: 'methods-cell', title: p.methods.map((m) => methodById(m)?.name ?? m).join(', ') + ' (klikk for å endre)', onclick: (e) => methodPopover(e, p) }, sortMethods(p.methods).map((m) => methodIcon(m)), el('span', {}, sortMethods(p.methods).join('+')))),
+    el('td', { class: 'num' }, coord('E')), el('td', { class: 'num' }, coord('N')),
+    el('td', { class: 'num z', title: [p.zSource, p.zDataset].filter(Boolean).join(' – ') }, coord('Z')),
+    el('td', { class: 'src', title: (p.sourceImage ? `${sourceName(p)}: x ${fmt(p.px, 1)}, y ${fmt(p.py, 1)}` : 'Plassert direkte i kartet') }, sourceName(p)),
+    el('td', {}, el('input', { type: 'checkbox', checked: p.verified, onchange: (e) => edit(() => (p.verified = e.target.checked)) })),
+    el('td', { class: 'note' }, input('note', p.note, { onchange: (e) => edit(() => (p.note = e.target.value)) })));
+}
+
+function setId(p, v) {
+  v = v.trim();
+  if (v === p.id && !p.idSuggestion) return;
+  edit(() => { p.id = v; p.idSuggestion = null; });
+}
+
+function setCoord(p, key, v) {
+  const x = num(v);
+  if (key === 'Z') return edit(() => { p.Z = x; p.zSource = x == null ? '' : 'manuell'; p.zDataset = null; });
+  if (x == null) return render();
+  edit(() => {
+    const E = key === 'E' ? x : p.E, N = key === 'N' ? x : p.N, img = p.sourceImage && imageById(p.sourceImage);
+    if (img) [p.px, p.py] = mapToPixel(img, E, N);
+    else [p.E, p.N] = [E, N];
+  });
+}
+
+function rowClick(e, p) {
+  if (e.target.closest('input,.methods-cell')) return;
+  if (e.shiftKey && anchor) {
+    const pts = visible(), a = pts.findIndex((q) => q.uid === anchor), b = pts.findIndex((q) => q.uid === p.uid);
+    const range = pts.slice(Math.min(a, b), Math.max(a, b) + 1).map((q) => q.uid);
+    return select([...new Set([...app.selection, ...range])]);
+  }
+  anchor = p.uid;
+  if (e.ctrlKey || e.metaKey) return select(app.selection.includes(p.uid) ? app.selection.filter((u) => u !== p.uid) : [...app.selection, p.uid]);
+  select([p.uid]);
+  const v = app.map.getView();
+  if (Number.isFinite(p.E)) v.animate({ center: [p.E, p.N], resolution: Math.min(v.getResolution(), 0.5), duration: 300 });
+}
+
+function markSelection() {
+  const s = new Set(app.selection);
+  ui.table.querySelectorAll('tbody tr').forEach((tr) => tr.classList.toggle('sel', s.has(tr.dataset.uid)));
+  $('#sel-count').textContent = app.selection.length ? `${app.selection.length} valgt` : '';
+}
+function scrollToSelection() {
+  if (!app.selection.length) return;
+  document.querySelector('.tabs [data-tab="points"]')?.classList.contains('active') &&
+    ui.table.querySelector(`tr[data-uid="${CSS.escape(app.selection.at(-1))}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+
+function methodPopover(e, p) {
+  e.stopPropagation();
+  document.querySelector('.popover')?.remove();
+  const pop = el('div', { class: 'popover' }, app.methods.map((m) => el('label', {},
+    el('input', { type: 'checkbox', checked: p.methods.includes(m.id), onchange: (ev) => edit(() => { p.methods = ev.target.checked ? sortMethods([...p.methods, m.id]) : p.methods.filter((x) => x !== m.id); }) }),
+    methodIcon(m.id), `${m.id} – ${m.name}`)));
+  document.body.append(pop);
+  const r = e.currentTarget.getBoundingClientRect();
+  pop.style.left = Math.min(r.left, innerWidth - pop.offsetWidth - 8) + 'px';
+  pop.style.top = Math.min(r.bottom + 2, innerHeight - pop.offsetHeight - 8) + 'px';
+  setTimeout(() => document.addEventListener('pointerdown', function close(ev) { if (!pop.contains(ev.target)) { pop.remove(); document.removeEventListener('pointerdown', close); } }), 0);
+}
+
+function renumber(selectedOnly) {
+  const s = app.doc.settings, prefix = ui.prefix.value, start = num(ui.start.value) ?? 1;
+  s.idPrefix = prefix; s.idStart = start;
+  const pts = selectedOnly ? app.selection.map((u) => app.doc.points.find((p) => p.uid === u)).filter(Boolean) : visible();
+  if (!pts.length) return toast(selectedOnly ? 'Velg punkter først (Ctrl+klikk i rekkefølge)' : 'Ingen punkter', 'warn');
+  edit(() => pts.forEach((p, i) => { p.id = `${prefix}${start + i}`; p.idSuggestion = null; }));
+  toast(`${pts.length} punkt nummerert ${prefix}${start}–${prefix}${start + pts.length - 1}`, 'ok');
+}
+
+function findReplace() {
+  const f = ui.find.value;
+  if (!f) return toast('Skriv tekst å finne', 'warn');
+  let n = 0;
+  edit(() => visible().forEach((p) => { if (p.id?.includes(f)) { p.id = p.id.split(f).join(ui.repl.value); n++; } }));
+  toast(`${n} ID endret`, n ? 'ok' : 'info');
+}
+
+function setVerified(v) {
+  const s = new Set(app.selection);
+  if (!s.size) return toast('Ingen punkter valgt', 'warn');
+  edit(() => app.doc.points.forEach((p) => s.has(p.uid) && (p.verified = v)));
+}
+
+// Kartverket terrain heights (max 50 points per request); zSource marks them as DTM values.
+async function dtm(selectedOnly) {
+  const pts = (selectedOnly ? app.doc.points.filter((p) => app.selection.includes(p.uid)) : app.doc.points).filter((p) => Number.isFinite(p.E));
+  if (!pts.length) return toast(selectedOnly ? 'Ingen punkter valgt' : 'Ingen punkter', 'warn');
+  const res = new Map();
+  try {
+    for (let i = 0; i < pts.length; i += 50) {
+      const batch = pts.slice(i, i + 50);
+      const q = encodeURIComponent(JSON.stringify(batch.map((p) => [+p.E.toFixed(2), +p.N.toFixed(2)])));
+      const r = await fetch(`https://ws.geonorge.no/hoydedata/v1/punkt?koordsys=${app.doc.epsg}&punkter=${q}&geojson=false`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      (await r.json()).punkter.forEach((h, k) => res.set(batch[k].uid, h));
+    }
+  } catch (e) {
+    return toast(`Høydetjenesten svarer ikke: ${e.message}`, 'err');
+  }
+  let n = 0, miss = 0;
+  edit(() => pts.forEach((p) => {
+    const h = res.get(p.uid);
+    if (h && Number.isFinite(h.z)) { p.Z = Math.round(h.z * 100) / 100; p.zSource = 'terreng (DTM)'; p.zDataset = h.datakilde ?? null; n++; } else miss++;
+  }));
+  toast(`Z fra DTM for ${n} punkt${miss ? ` (${miss} utenfor dekning)` : ''}`, miss ? 'warn' : 'ok');
+}
+export { render as renderTable };
+

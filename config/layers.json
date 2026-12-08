@@ -1,0 +1,82 @@
+{
+  "_info": "Bakgrunnskart (én aktiv) og overlegg. type: wmts | wms. 'layer'/'layers' og 'matrixSet' kan være et objekt per EPSG. Verifisert 2026-12-08.",
+  "base": [
+    {
+      "id": "topograatone",
+      "title": "Topografisk gråtone (Kartverket)",
+      "type": "wmts",
+      "capabilities": "https://cache.kartverket.no/v1/wmts/1.0.0/WMTSCapabilities.xml",
+      "fallbackCapabilities": "https://cache.kartverket.no/v1/service?service=WMTS&request=GetCapabilities",
+      "layer": "topograatone",
+      "matrixSet": {"25832": "utm32n", "25833": "utm33n", "25835": "utm35n"},
+      "attribution": "© Kartverket",
+      "default": true
+    },
+    {
+      "id": "topo",
+      "title": "Topografisk (Kartverket)",
+      "type": "wmts",
+      "capabilities": "https://cache.kartverket.no/v1/wmts/1.0.0/WMTSCapabilities.xml",
+      "fallbackCapabilities": "https://cache.kartverket.no/v1/service?service=WMTS&request=GetCapabilities",
+      "layer": "topo",
+      "matrixSet": {"25832": "utm32n", "25833": "utm33n", "25835": "utm35n"},
+      "attribution": "© Kartverket"
+    },
+    {
+      "id": "toporaster",
+      "title": "Toporaster (Kartverket)",
+      "type": "wmts",
+      "capabilities": "https://cache.kartverket.no/v1/wmts/1.0.0/WMTSCapabilities.xml",
+      "fallbackCapabilities": "https://cache.kartverket.no/v1/service?service=WMTS&request=GetCapabilities",
+      "layer": "toporaster",
+      "matrixSet": {"25832": "utm32n", "25833": "utm33n", "25835": "utm35n"},
+      "attribution": "© Kartverket"
+    },
+    {
+      "id": "nib",
+      "title": "Flyfoto (Norge i bilder)",
+      "type": "wmts",
+      "capabilities": "https://tilecache.norgeibilder.no/wmts/webmercator?SERVICE=WMTS&REQUEST=GetCapabilities",
+      "layer": "",
+      "matrixSet": "webmercator",
+      "token": "",
+      "tokenRequired": true,
+      "note": "Krever token fra https://services.norgeibilder.no/token (lim inn i 'token'). Uten token svarer tjenesten 'Token Required'.",
+      "attribution": "© Norge i bilder"
+    }
+  ],
+  "overlays": [
+    {
+      "id": "matrikkel",
+      "title": "Eiendomsgrenser (Matrikkel)",
+      "type": "wms",
+      "url": "https://wms.geonorge.no/skwms1/wms.matrikkelkart",
+      "layers": "eiendomsgrense,grensepunkt,teig",
+      "attribution": "© Kartverket",
+      "opacity": 1
+    },
+    {
+      "id": "ok",
+      "title": "Økonomisk kartverk (NIBIO, raster)",
+      "type": "wms",
+      "url": "https://wms.nibio.no/cgi-bin/ok_raster",
+      "layers": {"25832": "ok_raster_data_32", "25833": "ok_raster_data_33", "25835": "ok_raster_data_35"},
+      "attribution": "© NIBIO",
+      "opacity": 0.8
+    },
+    {
+      "id": "nadag",
+      "title": "NADAG grunnundersøkelser (NGU)",
+      "type": "wms",
+      "url": "https://geo.ngu.no/geoserver/nadag/ows",
+      "layers": "GBU_metode",
+      "note": "Vises i store målestokker (under ca. 1:15 000).",
+      "attribution": "© NGU (NADAG)",
+      "opacity": 1
+    }
+  ],
+  "snapWfs": {
+    "url": "https://wfs.geonorge.no/skwms1/wfs.matrikkelen-eiendomskart-teig",
+    "typeName": "app:Teiggrensepunkt"
+  }
+}

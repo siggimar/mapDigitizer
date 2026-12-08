@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Borpunkt-digitalisering</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='%23111'/%3E%3Cpath d='M12 3v18M3 12h18' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="lib/ol/ol.css">
+<link rel="stylesheet" href="css/app.css">
+<script src="lib/ol/ol.js"></script>
+<script src="lib/proj4/proj4.js"></script>
+<script src="lib/utif/pako.min.js"></script>
+<script src="lib/utif/UTIF.js"></script>
+<script src="lib/jszip/jszip.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<header id="toolbar">
+  <div class="brand" title="Borpunkt-digitalisering">Borpunkt<span>dig</span></div>
+  <div class="menu">
+    <button class="menu-btn">Fil ▾</button>
+    <div class="menu-list">
+      <button data-action="new">Nytt prosjekt</button>
+      <button data-action="open">Åpne prosjekt… <kbd>Ctrl+O</kbd></button>
+      <button data-action="save">Lagre <kbd>Ctrl+S</kbd></button>
+      <button data-action="saveas">Lagre som… <kbd>Ctrl+Shift+S</kbd></button>
+      <div class="menu-sep"></div>
+      <div class="menu-head">Nylige prosjekter</div>
+      <div id="recent-list"></div>
+    </div>
+  </div>
+  <button id="btn-import" class="primary" title="Importer kart eller rapporttegning (PDF, JPG, PNG, TIFF, BMP, WebP + world file)">Importer kart</button>
+  <div class="modes" role="group" aria-label="Verktøy">
+    <button data-mode="pan" title="Panorer (H)">Panorer <kbd>H</kbd></button>
+    <button data-mode="place" title="Grovplassering: flytt, roter og skaler bildet (M)">Grovplassering <kbd>M</kbd></button>
+    <button data-mode="gcp" title="Kontrollpunkt: klikk i bildet, så i kartet (G)">Kontrollpunkt <kbd>G</kbd></button>
+    <button data-mode="digitize" title="Digitaliser borpunkter (D)">Digitaliser <kbd>D</kbd></button>
+  </div>
+  <div class="group">
+    <button id="btn-undo" title="Angre (Ctrl+Z)">↶</button>
+    <button id="btn-redo" title="Gjør om (Ctrl+Y)">↷</button>
+  </div>
+  <div class="menu">
+    <button class="menu-btn">Eksport ▾</button>
+    <div class="menu-list">
+      <button data-action="csv">CSV…</button>
+      <button data-action="clipboard">Kopier til utklippstavle (Excel)</button>
+      <button data-action="geojson">GeoJSON…</button>
+      <button data-action="kof">KOF</button>
+      <button data-action="dxf">DXF (R12)…</button>
+      <div class="menu-sep"></div>
+      <button data-action="georefpng">Georeferert bilde (PNG + world file)</button>
+    </div>
+  </div>
+  <div class="search">
+    <input id="search" type="search" placeholder="Søk adresse, stedsnavn eller «Ø N»" autocomplete="off">
+    <div id="search-results"></div>
+  </div>
+  <label class="zone" title="Arbeids-CRS">
+    <select id="zone">
+      <option value="25832">UTM32 (EPSG:25832)</option>
+      <option value="25833">UTM33 (EPSG:25833)</option>
+      <option value="25835">UTM35 (EPSG:25835)</option>
+    </select>
+  </label>
+</header>
+<div id="warnings"></div>
+<main>
+  <section id="mapwrap">
+    <div id="imgview" hidden>
+      <div class="imgview-head"><span id="imgview-title">Bilde</span><span class="hint">Klikk et punkt i bildet, så samme punkt i kartet (eller skriv koordinater).</span></div>
+      <div id="imgmap"></div>
+    </div>
+    <div id="map">
+      <div id="palette" hidden></div>
+      <div id="modehint"></div>
+    </div>
+  </section>
+  <div id="panel-resize" title="Dra for å endre bredde"></div>
+  <aside id="panel">
+    <nav class="tabs">
+      <button data-tab="layers" class="active">Lag</button>
+      <button data-tab="georef">Georeferering</button>
+      <button data-tab="points">Punkter <span id="point-count"></span></button>
+      <button id="panel-toggle" title="Skjul/vis panel">⟩</button>
+    </nav>
+    <div class="tab active" id="tab-layers"></div>
+    <div class="tab" id="tab-georef"></div>
+    <div class="tab" id="tab-points"></div>
+  </aside>
+</main>
+<footer id="statusbar">
+  <span id="st-coord">Ø – N –</span>
+  <span id="st-scale">1:–</span>
+  <span id="st-crs">EPSG:25833</span>
+  <span id="st-mode">Panorer</span>
+  <span id="st-msg"></span>
+  <span id="st-saved">Ikke lagret</span>
+</footer>
+<div id="loupe" hidden><canvas width="200" height="200"></canvas><span></span></div>
+<div id="toast"></div>
+<div id="dropzone" hidden>Slipp kartfiler eller et .bpdig-prosjekt her</div>
+<input type="file" id="file-import" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.bmp,.webp,.jgw,.pgw,.tfw,.wld,.jpgw,.pngw,.tifw,.bpw,.bmpw">
+<input type="file" id="file-open" hidden accept=".bpdig,.zip">
+</body>
+</html>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+
+  <!-- outer 24x24 boundary -->
+  <rect id="boundary"
+        x="0"
+        y="0"
+        width="24"
+        height="24"
+
+        fill="rgb(150,255,0)"
+        stroke="none" />
+
+  <path id="symbol"
+        d="
+          M 21 4
+          C 21 3.448 20.552 3 20 3
+          L 4 3
+          C 3.448 3 3 3.448 3 4
+          L 3 20
+          C 3 20.552 3.448 21 4 21
+          L 20 21
+          C 20.552 21 21 20.552 21 20
+          L 21 4
+          Z
+        "
+        fill="rgb(0,0,0)"
+        stroke="none" />
+
+</svg>

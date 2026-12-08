@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<title>Test: georeferanse-matematikk</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 20px; }
+  .ok { color: #15803d; } .fail { color: #b91c1c; font-weight: 700; }
+  pre { margin: 2px 0; }
+</style>
+</head>
+<body>
+<h1>Transform-tester</h1>
+<div id="out"></div>
+<script type="module">
+import { apply, invert, mul, fitHelmert, fitAffine, fitProjective, roughMatrix, matrixToRough, solveImage, describe } from '../js/georef.js';
+
+const out = document.getElementById('out');
+const results = [];
+function check(name, cond, info = '') {
+  results.push({ name, pass: !!cond, info });
+  out.insertAdjacentHTML('beforeend', `<pre class="${cond ? 'ok' : 'fail'}">${cond ? 'OK  ' : 'FEIL'} ${name} ${info}</pre>`);
+}
+
+// Seeded RNG (mulberry32) + Box-Muller, so runs are reproducible.
+let seed = 42;
+const rnd = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const gauss = (s) => s * Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+const W = 4000, H = 3000;
+const pixels = (n) => [...Array(n)].map(() => [rnd() * W, rnd() * H]);
+const map = (M, src, sigma = 0) => src.map(([x, y]) => apply(M, x, y).map((v) => v + gauss(sigma)));
+const rms = (M, src, dst) => Math.sqrt(src.reduce((s, [x, y], i) => { const [e, n] = apply(M, x, y); return s + (e - dst[i][0]) ** 2 + (n - dst[i][1]) ** 2; }, 0) / src.length);
+const maxDiff = (A, B, pts) => Math.max(...pts.map(([x, y]) => { const a = apply(A, x, y), b = apply(B, x, y); return Math.hypot(a[0] - b[0], a[1] - b[1]); }));
+const grid = [...Array(25)].map((_, i) => [(i % 5) * W / 4, Math.floor(i / 5) * H / 4]);
+
+// Helmert: 0.25 m/px, 12 deg, UTM-size offsets.
+const helm = roughMatrix({ cx: 270000, cy: 7041000, sx: 0.25, sy: 0.25, rot: 12 }, W, H);
+{
+  const src = pixels(10), dst = map(helm, src);
+  const M = fitHelmert(src, dst), d = describe(M);
+  check('Helmert eksakt: skala', Math.abs(d.sx - 0.25) < 1e-9, `sx=${d.sx.toFixed(10)}`);
+  check('Helmert eksakt: rotasjon', Math.abs(d.rot - 12) < 1e-7, `rot=${d.rot.toFixed(9)}°`);
+  check('Helmert eksakt: residual ~0', rms(M, src, dst) < 1e-6, `rms=${rms(M, src, dst).toExponential(2)} m`);
+  const noisy = map(helm, src, 0.1), Mn = fitHelmert(src, noisy), dn = describe(Mn), r = rms(Mn, src, noisy);
+  check('Helmert støy σ=0,1 m: skala', Math.abs(dn.sx - 0.25) / 0.25 < 1e-4, `sx=${dn.sx.toFixed(7)}`);
+  check('Helmert støy: rotasjon', Math.abs(dn.rot - 12) < 0.01, `rot=${dn.rot.toFixed(5)}°`);
+  check('Helmert støy: RMS ≈ σ', r > 0.04 && r < 0.16, `rms=${r.toFixed(3)} m`);
+  check('Helmert støy: modellavvik i rutenett < 0,15 m', maxDiff(Mn, helm, grid) < 0.15, `max=${maxDiff(Mn, helm, grid).toFixed(3)} m`);
+  const two = fitHelmert(src.slice(0, 2), dst.slice(0, 2));
+  check('Helmert med 2 punkt', maxDiff(two, helm, grid) < 1e-5, `max=${maxDiff(two, helm, grid).toExponential(2)} m`);
+}
+
+// Affine with shear and unequal scales.
+const aff = [0.21, 0.035, 268500, 0.02, -0.26, 7042100, 0, 0, 1];
+{
+  const src = pixels(12), dst = map(aff, src);
+  const M = fitAffine(src, dst);
+  check('Affin eksakt: parametre', M.slice(0, 6).every((v, i) => Math.abs(v - aff[i]) < 1e-6 * Math.max(1, Math.abs(aff[i]))), M.slice(0, 6).map((v) => v.toFixed(6)).join(', '));
+  check('Affin eksakt: residual ~0', rms(M, src, dst) < 1e-6, `rms=${rms(M, src, dst).toExponential(2)} m`);
+  const noisy = map(aff, src, 0.2), Mn = fitAffine(src, noisy), r = rms(Mn, src, noisy);
+  check('Affin støy σ=0,2 m: RMS ≈ σ', r > 0.08 && r < 0.3, `rms=${r.toFixed(3)} m`);
+  check('Affin støy: modellavvik < 0,3 m', maxDiff(Mn, aff, grid) < 0.3, `max=${maxDiff(Mn, aff, grid).toFixed(3)} m`);
+  const three = fitAffine(src.slice(0, 3), dst.slice(0, 3));
+  check('Affin med 3 punkt (eksakt)', maxDiff(three, aff, grid) < 1e-4, `max=${maxDiff(three, aff, grid).toExponential(2)} m`);
+}
+
+// Projective (perspective-distorted photo of a map).
+const proj = mul([1, 0, 270000, 0, 1, 7041000, 0, 0, 1], [0.24, 0.03, 10, 0.01, -0.25, 20, 2e-5, -3e-5, 1]);
+{
+  const src = pixels(30), dst = map(proj, src);
+  const M = fitProjective(src, dst);
+  check('Projektiv eksakt: residual ~0', rms(M, src, dst) < 1e-5, `rms=${rms(M, src, dst).toExponential(2)} m`);
+  check('Projektiv eksakt: rutenett', maxDiff(M, proj, grid) < 1e-4, `max=${maxDiff(M, proj, grid).toExponential(2)} m`);
+  const noisy = map(proj, src, 0.1), Mn = fitProjective(src, noisy), r = rms(Mn, src, noisy);
+  check('Projektiv støy σ=0,1 m: RMS ≈ σ', r > 0.03 && r < 0.15, `rms=${r.toFixed(3)} m`);
+  const inner = grid.map(([x, y]) => [W * 0.1 + x * 0.8, H * 0.1 + y * 0.8]); // inside the control points (no extrapolation)
+  const trials = [...Array(50)].map(() => { const s = pixels(30); return maxDiff(fitProjective(s, map(proj, s, 0.1)), proj, inner); }).sort((a, b) => a - b);
+  check('Projektiv støy: median modellavvik innenfor punktene < 0,15 m (50 forsøk)', trials[25] < 0.15, `median=${trials[25].toFixed(3)} m, maks=${trials[49].toFixed(3)} m`);
+  const Ma = fitAffine(src, dst);
+  check('Affin på projektive data gir tydelig residual', rms(Ma, src, dst) > 1, `rms=${rms(Ma, src, dst).toFixed(2)} m`);
+}
+
+// Helpers: inverse, rough placement round trip, solveImage fallbacks and residuals.
+{
+  const Mi = invert(proj), [x, y] = apply(Mi, ...apply(proj, 1234.5, 2345.6));
+  check('Invers projektiv tur/retur', Math.hypot(x - 1234.5, y - 2345.6) < 1e-6, `${x.toFixed(6)}, ${y.toFixed(6)}`);
+  const r0 = { cx: 270123.4, cy: 7041234.5, sx: 0.3, sy: 0.28, rot: -33.3 };
+  const r1 = matrixToRough(roughMatrix(r0, W, H), W, H);
+  check('Grovplassering tur/retur', Object.keys(r0).every((k) => Math.abs(r0[k] - r1[k]) < 1e-6), JSON.stringify(r1));
+
+  const src = pixels(6), dst = map(aff, src, 0.05);
+  const geo = { rough: r0, method: 'projective', gcps: src.slice(0, 3).map(([px, py], i) => ({ px, py, E: dst[i][0], N: dst[i][1], on: true })) };
+  check('solveImage: projektiv med 3 punkt faller til affin', solveImage(geo, W, H).type === 'affine');
+  geo.method = 'auto'; geo.gcps = geo.gcps.slice(0, 1);
+  const s1 = solveImage(geo, W, H);
+  check('solveImage: 1 punkt forskyver grovplassering', s1.type === 'shift' && s1.residuals[0].r < 1e-6);
+  geo.gcps = src.map(([px, py], i) => ({ px, py, E: dst[i][0], N: dst[i][1], on: i < 5 }));
+  const s5 = solveImage(geo, W, H);
+  check('solveImage: 5 aktive → affin, RMS rimelig', s5.type === 'affine' && s5.rms < 0.1 && s5.dof === 2, `rms=${s5.rms.toFixed(3)} m`);
+  check('solveImage: kontrollpunkt av gir residual men teller ikke', s5.residuals[5].r < 0.3, `r=${s5.residuals[5].r.toFixed(3)} m`);
+}
+
+const failed = results.filter((r) => !r.pass).length;
+out.insertAdjacentHTML('afterbegin', `<h2 class="${failed ? 'fail' : 'ok'}">${results.length - failed}/${results.length} bestått</h2>`);
+window.testResults = { total: results.length, failed, results };
+</script>
+</body>
+</html>
