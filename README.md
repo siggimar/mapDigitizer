@@ -158,6 +158,8 @@ The session is also autosaved to the browser's IndexedDB on every change (deboun
   node tests/e2e-workflow.js http://127.0.0.1:8765/
   ```
 
+  It also runs against the live site, with no local server: `node tests/e2e-workflow.js https://siggimar.github.io/mapDigitizer/`. The unit tests are at https://siggimar.github.io/mapDigitizer/tests/georef.test.html.
+
   Set `CHROME=<path to chrome.exe>` if Chrome is not in the default location.
 - `tests/make-testmap.js` generates the synthetic map `tests/data/testkart.pdf`: 1:2000, UTM33 grid crosses every 100 m, boreholes B1–B8 at known coordinates (`truth.json`). The e2e test makes the scanned PNG version from it. Outputs and screenshots go to `tests/data/out/`.
 

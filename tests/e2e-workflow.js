@@ -43,10 +43,10 @@ async function clickAt(page, which, coord, res) {
 const clickMap = (page, E, N, res = 0.05) => clickAt(page, 'map', [E, N], res);
 const clickImg = (page, px, py, res = 0.2) => clickAt(page, 'img', [px, -py], res);
 const mapOfPixel = (page, px, py) => page.evaluate(async ([px, py]) => {
-  const s = await import('/js/state.js');
+  const s = await import(new URL('js/state.js', document.baseURI).href);
   return s.pixelToMap(s.app.doc.images[0], px, py);
 }, [px, py]);
-const setMethod = (page, id) => page.evaluate(async (id) => (await import('/js/digitize.js')).setMethod(id), id);
+const setMethod = (page, id) => page.evaluate(async (id) => (await import(new URL('js/digitize.js', document.baseURI).href)).setMethod(id), id);
 
 async function confirmId(page, id) {
   const input = page.locator('.id-prompt input');
@@ -91,9 +91,9 @@ function compareHoles(points, label) {
 // Raster test map: the vector PDF rendered at 150 DPI and rotated 2.5° (like a skewed scan); no text layer.
 async function makePng(page) {
   const r = await page.evaluate(async () => {
-    const lib = await import('/lib/pdfjs/pdf.min.mjs');
-    lib.GlobalWorkerOptions.workerSrc = '/lib/pdfjs/pdf.worker.min.mjs';
-    const pdf = await lib.getDocument('/tests/data/testkart.pdf').promise, pg = await pdf.getPage(1), vp = pg.getViewport({ scale: 150 / 72 });
+    const lib = await import(new URL('lib/pdfjs/pdf.min.mjs', document.baseURI).href);
+    lib.GlobalWorkerOptions.workerSrc = new URL('lib/pdfjs/pdf.worker.min.mjs', document.baseURI).href;
+    const pdf = await lib.getDocument('tests/data/testkart.pdf').promise, pg = await pdf.getPage(1), vp = pg.getViewport({ scale: 150 / 72 });
     const src = document.createElement('canvas');
     src.width = Math.floor(vp.width); src.height = Math.floor(vp.height);
     const s = src.getContext('2d');
@@ -133,7 +133,7 @@ async function rasterWorkflow(browser) {
     await clickImg(page, px, py);
     await clickMap(page, c.E, c.N);
   }
-  const fit = await page.evaluate(async () => { const s = await import('/js/state.js'); const t = s.transformOf(s.app.doc.images[0]); return { type: t.type, rms: t.rms, n: s.app.doc.images[0].georef.gcps.length }; });
+  const fit = await page.evaluate(async () => { const s = await import(new URL('js/state.js', document.baseURI).href); const t = s.transformOf(s.app.doc.images[0]); return { type: t.type, rms: t.rms, n: s.app.doc.images[0].georef.gcps.length }; });
   check('6 kontrollpunkt → affin transformasjon', fit.n === 6 && fit.type === 'affine', `type=${fit.type}`);
   check('RMS < 0,25 m', fit.rms < 0.25, `RMS=${f3(fit.rms)} m`);
   await page.screenshot({ path: path.join(OUT, '1-kontrollpunkt.png') });
@@ -165,7 +165,7 @@ async function rasterWorkflow(browser) {
   compareHoles(pts, 'Raster');
 
   // Undo/redo of a deletion.
-  await page.evaluate(async () => (await import('/js/digitize.js')).select([bpdig.app.doc.points[0].uid]));
+  await page.evaluate(async () => (await import(new URL('js/digitize.js', document.baseURI).href)).select([bpdig.app.doc.points[0].uid]));
   await page.keyboard.press('Delete');
   const afterDel = await page.evaluate(() => bpdig.app.doc.points.length);
   await page.keyboard.press('Control+z');
@@ -258,7 +258,7 @@ async function pdfWorkflow(browser) {
   await page.mouse.up();
   const r1 = await rough();
   check('Grovplassering: dra flytter kartet', Math.abs(r1.cx - r0.cx - 72) < 1.3 && Math.abs(r1.cy - r0.cy - 48) < 1.3, `ΔØ ${f3(r1.cx - r0.cx)} ΔN ${f3(r1.cy - r0.cy)} (forventet 72 / 48)`);
-  const handles = await page.evaluate(async () => { const s = await import('/js/state.js'); const img = s.app.doc.images[0], M = s.transformOf(img).M, m = s.app.map;
+  const handles = await page.evaluate(async () => { const s = await import(new URL('js/state.js', document.baseURI).href); const img = s.app.doc.images[0], M = s.transformOf(img).M, m = s.app.map;
     const ap = (x, y) => m.getPixelFromCoordinate([M[0] * x + M[1] * y + M[2], M[3] * x + M[4] * y + M[5]]);
     const tl = ap(0, 0), tr = ap(img.width, 0), br = ap(img.width, img.height), bl = ap(0, img.height);
     const top = [(tl[0] + tr[0]) / 2, (tl[1] + tr[1]) / 2], bot = [(bl[0] + br[0]) / 2, (bl[1] + br[1]) / 2], l = Math.hypot(top[0] - bot[0], top[1] - bot[1]);
@@ -270,7 +270,7 @@ async function pdfWorkflow(browser) {
   await page.mouse.up();
   const r2 = await rough();
   check('Grovplassering: rund hank roterer', Math.abs(r2.rot - (r1.rot - 10)) < 0.5, `rot ${f3(r2.rot)}° (forventet ${f3(r1.rot - 10)}°)`);
-  const h2 = await page.evaluate(async () => { const s = await import('/js/state.js'); const img = s.app.doc.images[0], M = s.transformOf(img).M; return s.app.map.getPixelFromCoordinate([M[0] * img.width + M[1] * img.height + M[2], M[3] * img.width + M[4] * img.height + M[5]]); });
+  const h2 = await page.evaluate(async () => { const s = await import(new URL('js/state.js', document.baseURI).href); const img = s.app.doc.images[0], M = s.transformOf(img).M; return s.app.map.getPixelFromCoordinate([M[0] * img.width + M[1] * img.height + M[2], M[3] * img.width + M[4] * img.height + M[5]]); });
   await page.keyboard.down('Shift');
   await page.mouse.move(box.x + h2[0], box.y + h2[1]);
   await page.mouse.down();
@@ -300,7 +300,7 @@ async function pdfWorkflow(browser) {
   await page.fill('#tab-georef input[placeholder="Y (øst)"]', String(y.toFixed(3)).replace('.', ','));
   await page.fill('#tab-georef input[placeholder="X (nord)"]', String(x.toFixed(3)).replace('.', ','));
   await page.press('#tab-georef input[placeholder="X (nord)"]', 'Enter');
-  const fit = await page.evaluate(async () => { const s = await import('/js/state.js'); const img = s.app.doc.images[0], t = s.transformOf(img); return { type: t.type, rms: t.rms, ngo: img.georef.gcps[3]?.input, gcps: img.georef.gcps.map((g, i) => [g.px, g.py, g.E, g.N, t.residuals[i]?.r]) }; });
+  const fit = await page.evaluate(async () => { const s = await import(new URL('js/state.js', document.baseURI).href); const img = s.app.doc.images[0], t = s.transformOf(img); return { type: t.type, rms: t.rms, ngo: img.georef.gcps[3]?.input, gcps: img.georef.gcps.map((g, i) => [g.px, g.py, g.E, g.N, t.residuals[i]?.r]) }; });
   if (process.env.DEBUG) console.log(JSON.stringify(fit.gcps));
   check('3 UTM + 1 NGO-punkt skrevet inn → affin', fit.type === 'affine' && fit.ngo?.epsg === 27393, `RMS=${f3(fit.rms)} m, NGO ${fit.ngo ? `X ${f3(fit.ngo.x)} Y ${f3(fit.ngo.y)}` : '-'}`);
 
@@ -326,13 +326,13 @@ async function pdfWorkflow(browser) {
   await page.screenshot({ path: path.join(OUT, '4-pdf.png') });
 
   // Batch proposals: clear IDs, ask for proposals for all, accept.
-  await page.evaluate(async () => { const s = await import('/js/state.js'); s.edit(() => s.app.doc.points.forEach((p) => (p.id = ''))); });
+  await page.evaluate(async () => { const s = await import(new URL('js/state.js', document.baseURI).href); s.edit(() => s.app.doc.points.forEach((p) => (p.id = ''))); });
   await page.click('.tabs [data-tab="points"]');
   await page.click('button:has-text("Foreslå ID for alle punkter uten ID")');
   await page.click('dialog button:has-text("Bruk valgte")');
   const ids = await page.evaluate(() => bpdig.app.doc.points.map((p) => p.id).sort().join(','));
   check('Batch «Foreslå ID» med gjennomgang', ids === 'B1,B2,B3,B4,B5,B6,B7,B8', ids);
-  const scale = await page.evaluate(async () => { const s = await import('/js/state.js'); const M = s.transformOf(s.app.doc.images[0]).M; return Math.hypot(M[0], M[3]); });
+  const scale = await page.evaluate(async () => { const s = await import(new URL('js/state.js', document.baseURI).href); const M = s.transformOf(s.app.doc.images[0]).M; return Math.hypot(M[0], M[3]); });
   check('Tilpasset skala stemmer med 1:2000 / 200 DPI', Math.abs(scale - 0.254) < 0.001, `${scale.toFixed(5)} m/px`);
   await page.context().close();
 }
@@ -367,23 +367,23 @@ async function extrasWorkflow(browser, georefZip) {
   await page.setInputFiles('#file-import', path.join(OUT, 'test_utm32.tif'));
   await page.waitForFunction(() => bpdig.app.rasters.size === 1);
   const g = await page.evaluate(async ([E0, N0, res]) => {
-    const s = await import('/js/state.js'), img = s.app.doc.images[0];
+    const s = await import(new URL('js/state.js', document.baseURI).href), img = s.app.doc.images[0];
     return [[0, 0], [200, 150], [400, 300]].map(([x, y]) => { const m = s.pixelToMap(img, x, y), t = s.convert([E0 + x * res, N0 - y * res], 25832, 25833); return Math.hypot(m[0] - t[0], m[1] - t[1]); }).concat(img.georef.source);
   }, [E0, N0, res]);
   check('GeoTIFF (EPSG:25832) georeferert automatisk i UTM33', g[3].includes('25832') && Math.max(...g.slice(0, 3)) < 0.5, `avvik ${g.slice(0, 3).map(f3).join(' / ')} m, ${g[3]}`);
 
   // World file: the exported PNG + .pgw from the raster workflow, re-imported.
   if (georefZip) {
-    const r = await page.evaluate(async (zipUrl) => {
-      const zip = await JSZip.loadAsync(await (await fetch(zipUrl)).blob());
+    const r = await page.evaluate(async (zipB64) => {
+      const zip = await JSZip.loadAsync(zipB64, { base64: true });
       const png = Object.keys(zip.files).find((n) => n.endsWith('.png')), pgw = png.replace(/\.png$/, '.pgw');
       const files = [new File([await zip.file(png).async('blob')], png, { type: 'image/png' }), new File([await zip.file(pgw).async('string')], pgw)];
       const w = (await zip.file(pgw).async('string')).trim().split(/\s+/).map(Number);
-      await (await import('/js/importer.js')).importFiles(files);
-      const s = await import('/js/state.js'), img = s.app.doc.images.at(-1);
+      await (await import(new URL('js/importer.js', document.baseURI).href)).importFiles(files);
+      const s = await import(new URL('js/state.js', document.baseURI).href), img = s.app.doc.images.at(-1);
       const c = s.pixelToMap(img, 0.5, 0.5); // centre of the upper-left pixel = C, F in the world file
       return { d: Math.hypot(c[0] - w[4], c[1] - w[5]), src: img.georef.source };
-    }, BASE + 'tests/data/out/' + path.basename(georefZip));
+    }, fs.readFileSync(georefZip).toString('base64'));
     check('World file (.pgw) brukt ved import', r.src === 'world file' && r.d < 1e-6, `avvik ${r.d.toExponential(1)} m`);
   }
 
@@ -405,7 +405,7 @@ async function extrasWorkflow(browser, georefZip) {
   // Terrain height and search (network).
   await pressMode(page, 'd');
   const dtm = await page.evaluate(async () => {
-    const d = await import('/js/digitize.js');
+    const d = await import(new URL('js/digitize.js', document.baseURI).href);
     d.placePoint([270000, 7034500]);
     d.commitIdPrompt(true);
     document.querySelector('.tabs [data-tab="points"]').click();
@@ -427,7 +427,7 @@ async function extrasWorkflow(browser, georefZip) {
 
   // Direct map point (outside every image) and arrow-key nudge (1 screen px = view resolution).
   const nud = await page.evaluate(async () => {
-    const d = await import('/js/digitize.js'), v = bpdig.app.map.getView();
+    const d = await import(new URL('js/digitize.js', document.baseURI).href), v = bpdig.app.map.getView();
     v.setCenter([100000, 6600000]); v.setResolution(0.5); bpdig.app.map.renderSync();
     const p = d.placePoint([100000, 6600000]);
     d.commitIdPrompt(true);
@@ -442,7 +442,7 @@ async function extrasWorkflow(browser, georefZip) {
 
   // Crop + rotate the GeoTIFF: placement, control points and points stay put, also after a reload.
   const before = await page.evaluate(async () => {
-    const s = await import('/js/state.js'), d = await import('/js/digitize.js'), img = s.app.doc.images[0];
+    const s = await import(new URL('js/state.js', document.baseURI).href), d = await import(new URL('js/digitize.js', document.baseURI).href), img = s.app.doc.images[0];
     s.app.activeImage = img.id;
     const [E, N] = s.pixelToMap(img, 120, 80);
     d.placePoint([E, N]); d.commitIdPrompt(true);
@@ -456,7 +456,7 @@ async function extrasWorkflow(browser, georefZip) {
   await page.mouse.move(cv.x + 10, cv.y + 10); await page.mouse.down(); await page.mouse.move(cv.x + cv.width * 0.8, cv.y + cv.height * 0.9, { steps: 4 }); await page.mouse.up();
   await page.click('dialog button:has-text("Bruk")');
   const after = await page.evaluate(async (uid) => {
-    const s = await import('/js/state.js'), img = s.app.doc.images[0], p = s.app.doc.points.find((q) => q.uid === uid);
+    const s = await import(new URL('js/state.js', document.baseURI).href), img = s.app.doc.images[0], p = s.app.doc.points.find((q) => q.uid === uid);
     return { E: p.E, N: p.N, w: img.width, h: img.height, ops: img.ops.length, gcp: img.georef.gcps.map((g) => s.pixelToMap(img, g.px, g.py)) };
   }, before.uid);
   const moved = Math.max(Math.hypot(after.E - before.E, after.N - before.N), ...after.gcp.map((g, i) => Math.hypot(g[0] - before.gcp[i][0], g[1] - before.gcp[i][1])));
