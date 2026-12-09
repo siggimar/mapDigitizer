@@ -138,6 +138,92 @@ async function dtm(page) {
   check('Eksisterende Z beholdt', byId(r, 'B10').Z === 12.75 && byId(r, 'B11').Z === 20.5 && byId(r, 'B11').zSource === 'manuell');
 }
 
+// 2.3–2.4, 2.6: detail panel and table, keyboard only; warnings appear without blocking.
+async function details(page) {
+  console.log('\n== 2.3 Detaljpanel og 2.4 tabell (tastatur), 2.6 advarsler');
+  await page.click('.tabs [data-tab="points"]');
+  await page.locator('#pts-table tr[data-uid="u3"] td.src').click(); // B4: TOT + PRV
+  const det = page.locator('#details');
+  await det.waitFor();
+  check('Detaljpanel vises for ett valgt punkt', (await det.locator('.det-head strong').innerText()) === 'B4');
+  // Stop depth TOT: type, Tab to the stop code, pick with the keyboard.
+  const depth = det.locator('[data-dkey="u3:s:0:depth"]');
+  await depth.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('9.75');
+  await page.keyboard.press('Tab');
+  const focused = await page.evaluate(() => document.activeElement.dataset.dkey);
+  check('Tab går til neste celle etter endring', focused === 'u3:s:0:stop', focused);
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); // AUS → AB → PB
+  await page.waitForTimeout(100);
+  // Enter on the last investigation row adds a new one (next unused method).
+  await det.locator('[data-dkey="u3:s:1:depth"]').click();
+  await page.keyboard.type('3,2');
+  await page.keyboard.press('Enter');
+  const after = await page.evaluate(() => { const p = bpdig.app.doc.points.find((q) => q.uid === 'u3'); return { s: p.surveys, focus: document.activeElement.dataset.dkey }; });
+  check('Stoppdybde og stoppkode lagret per metode', after.s.find((x) => x.method === 'TOT').depth === 9.75 && after.s.find((x) => x.method === 'TOT').stop === 'PB' && after.s.find((x) => x.method === 'PRV').depth === 3.2, JSON.stringify(after.s.slice(0, 2)));
+  check('Enter på siste rad lager ny undersøkelse og fokuserer den', after.s.length === 3 && /^u3:s:\d:method$/.test(after.focus), `${after.s.map((x) => x.method)} fokus ${after.focus}`);
+  // Layers: Myr/torv exists from quick mode (0–1,3); Enter on its last cell adds a row starting at its bottom.
+  await det.locator('[data-dkey="u3:l:0:certainty"]').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab'); // from → to
+  await page.keyboard.type('0,9'); // shallower than from: should warn, not block
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('l'); // material select: type-ahead "Leire"
+  await page.waitForTimeout(150);
+  const lay = await page.evaluate(() => bpdig.app.doc.points.find((q) => q.uid === 'u3').strata);
+  check('Nytt lag med Enter, fra = forrige til, materiale via tastatur', lay.length === 2 && lay[1].from === lay[0].to && lay[1].to === 0.9 && lay[1].material === 'LEI', JSON.stringify(lay[1]));
+  await page.waitForTimeout(100);
+  const warnTxt = await det.innerText();
+  check('Advarsel: til-dybde mindre enn fra-dybde (ikke blokkerende)', /til-dybde 0,90 er mindre enn fra-dybde/.test(warnTxt));
+  check('Advarsel: Z mangler, men dybder finnes', /Z mangler/.test(warnTxt));
+  await page.locator('#tab-points .pts-warn summary').click();
+  check('Advarsler listet i Punkter-fanen', await page.locator('.warn-line', { hasText: 'B4' }).count() >= 2);
+  // Table: max depth, stop code and peat edited directly (2.4).
+  const cell = page.locator('#pts-table input[data-key="u1:maxd"]'); // B2 (DRT)
+  await cell.fill('6,5'); await cell.press('Tab');
+  const peat = page.locator('#pts-table input[data-key="u5:peat"]'); // B6
+  await peat.fill('2.25'); await peat.press('Tab');
+  await page.locator('#pts-table select[data-key="u1:stop"]').selectOption('AB');
+  const t = await page.evaluate(async () => { const b = await import(new URL('js/borehole.js', document.baseURI).href), P = (u) => bpdig.app.doc.points.find((q) => q.uid === u); return { d: b.maxDepth(P('u1')), s: b.stopCode(P('u1')), peat: b.peatBottom(P('u5')), cols: [...document.querySelectorAll('#pts-table th')].map((h) => h.textContent.replace(/[▲▼ ]+$/, '')) }; });
+  check('Tabellkolonner Z, maks dybde, stoppkode, bunn myr, antall lag', ['Z', 'Maks dybde', 'Stopp', 'Bunn myr', 'Lag'].every((c) => t.cols.includes(c)), t.cols.join('|'));
+  check('Enkeltverdier redigert direkte i tabellen', t.d === 6.5 && t.s === 'AB' && t.peat === 2.25, JSON.stringify(t));
+  // Natural sort on the ID column.
+  await page.locator('#pts-table th', { hasText: 'ID' }).click();
+  const order = await page.locator('#pts-table tbody tr td:first-child input').evaluateAll((a) => a.map((i) => i.value));
+  check('ID-kolonnen sorteres naturlig (B2 før B10)', order.slice(0, 4).join() === 'B1,B2,B3,B4' && order.indexOf('B9') < order.indexOf('B10'), order.join(','));
+  await page.keyboard.press('Escape');
+}
+
+// 6.3: paste 5 rows from Excel (one unknown ID, one overwrite), matched on ID; the paste can be undone.
+async function paste(page) {
+  console.log('\n== 6.3 Lim inn fra Excel');
+  const before = await pts(page);
+  await page.click('button:has-text("Lim inn fra Excel…")');
+  const dlg = page.locator('dialog:has(h2:has-text("Lim inn fra Excel"))');
+  const block = ['Borhull\tKote\tDybde', 'B3\t41,5\t7,25', 'b 5\t42.25\t', 'B99\t40\t5', 'B10\t13,1\t11', 'B12\t51,66\t8,4'].join('\r\n');
+  await dlg.locator('textarea').fill(block);
+  await page.waitForTimeout(150);
+  const maps = await dlg.locator('.paste-maps select').evaluateAll((s) => s.map((x) => x.value));
+  check('Overskrift gjenkjent og kolonner koblet (ID, Z, dybde)', maps.join() === 'id,Z,depth:*', maps.join());
+  const sum = await dlg.locator('.note, div').filter({ hasText: 'rader ·' }).first().innerText();
+  const unknown = await dlg.locator('.note.warn').innerText().catch(() => '');
+  const over = await dlg.locator('td.over').allInnerTexts();
+  console.log('     ', sum.replace(/\n/g, ' '), '|', unknown, '| overskrives:', over.join(', '));
+  check('Ukjent ID vist (B99)', /B99/.test(unknown));
+  check('Overskriving vist tydelig (B10: 12,75 → 13,10)', over.includes('12,75 → 13,10'));
+  check('Samme verdi markeres ikke som overskriving (B12 Z)', (await dlg.locator('tr', { hasText: 'B12' }).locator('td.same').count()) === 1);
+  await dlg.locator('button:has-text("Legg inn")').click();
+  const after = await page.evaluate(async () => { const b = await import(new URL('js/borehole.js', document.baseURI).href); return Object.fromEntries(bpdig.app.doc.points.map((p) => [p.id, { Z: p.Z, d: b.surveyOf(p, b.primary(p))?.depth ?? null }])); });
+  check('Rader matchet på ID (også «b 5» → B5)', after.B3.Z === 41.5 && after.B3.d === 7.25 && after.B5.Z === 42.25 && after.B10.Z === 13.1 && after.B10.d === 11 && after.B12.d === 8.4, JSON.stringify({ B3: after.B3, B5: after.B5, B10: after.B10 }));
+  check('Tom celle endrer ingenting (B5 dybde)', after.B5.d == null);
+  check('Ingen punkt laget for ukjent ID', (await pts(page)).length === 12);
+  await page.keyboard.press('Control+z');
+  const undone = await pts(page);
+  check('Innlimingen kan angres', JSON.stringify(undone.map((p) => [p.Z, p.surveys])) === JSON.stringify(before.map((p) => [p.Z, p.surveys])));
+  await page.keyboard.press('Control+y');
+}
+
 // Reload: the autosaved session (schema 2) restores with depths and layers.
 async function reload(page) {
   console.log('\n== Sideinnlasting: autolagret økt');
@@ -159,6 +245,8 @@ async function reload(page) {
     await migration(page);
     await quickEntry(page);
     await dtm(page);
+    await details(page);
+    await paste(page);
     await reload(page);
     await page.screenshot({ path: path.join(OUT, 'boreholes.png') });
   } catch (e) {

@@ -1,5 +1,5 @@
 // Quick entry (B): click a point, type a value, Enter saves and jumps to the next point missing it (natural ID order).
-import { app, on, emit, edit, $, el, fmt, num, toast } from './state.js';
+import { app, on, emit, edit, $, el, fmt, num, toast, pointByUid } from './state.js';
 import { field, fieldKeys, natCmp, label } from './borehole.js';
 import { pointAtPixel, select } from './digitize.js';
 
@@ -19,6 +19,7 @@ export function initQuick() {
   // Entering the mode opens the first point missing a value, so the whole round can be done from the keyboard.
   on('mode', (m) => { $('#quickbar').hidden = m !== 'quick'; if (m !== 'quick') return close(); renderBar(); if (app.doc.points.length) next(null); });
   on('change', () => app.mode === 'quick' && renderBar());
+  on('quick-open', (uid) => pointByUid(uid) && open(pointByUid(uid)));
   on('settings-loaded', () => app.mode === 'quick' && renderBar());
 }
 

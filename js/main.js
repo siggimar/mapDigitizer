@@ -10,6 +10,7 @@ import { initProject, save, openDialog, newProject, offerRestore, renderRecent }
 import { warmup } from './ocr.js';
 import { loadBoreholeConfig } from './borehole.js';
 import { initQuick } from './quick.js';
+import { initDetails } from './details.js';
 import { exportCsv, copyClipboard, exportGeoJson, exportKof, exportDxf, exportGeorefPng } from './export.js';
 
 const MODES = {
@@ -116,6 +117,7 @@ async function boot() {
   initDigitize();
   initGcp();
   initTable();
+  initDetails();
   initQuick();
   initImporter();
   initProject();

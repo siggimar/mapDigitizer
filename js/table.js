@@ -1,10 +1,15 @@
 // Point list: inline editing, two-way selection, sort/filter, renumbering, find/replace, warnings, Z from DTM.
-import { app, on, edit, $, el, fmt, num, toast, dialog, imageById, mapToPixel, methodById, sortMethods } from './state.js';
+import { app, on, emit, edit, $, el, fmt, num, toast, dialog, imageById, mapToPixel, methodById, sortMethods } from './state.js';
 import { moveFromNotes } from './notes.js';
+import { pasteDialog } from './paste.js';
+import { deepest, surveyOf, primary, maxDepth, stopCode, peatBottom, peatCode, setBottom, natCmp, validate } from './borehole.js';
 import { methodIcon, select, deleteSelected } from './digitize.js';
 import { batchSuggest } from './ocr.js';
 
-const COLS = [['id', 'ID'], ['methods', 'Metode'], ['E', 'Ø', 1], ['N', 'N', 1], ['Z', 'Z', 1], ['source', 'Kilde'], ['verified', 'Verif.'], ['note', 'Merknad']];
+const COLS = [['id', 'ID'], ['methods', 'Metode'], ['E', 'Ø', 1], ['N', 'N', 1], ['Z', 'Z', 1], ['maxd', 'Maks dybde', 1], ['stop', 'Stopp'], ['peat', 'Bunn myr', 1], ['nlay', 'Lag', 1], ['source', 'Kilde'], ['verified', 'Verif.'], ['note', 'Merknad']];
+const DERIVED = { maxd: maxDepth, stop: stopCode, peat: peatBottom, nlay: (p) => p.strata?.length ?? 0 };
+let warnsByUid = new Map();
+export const warningsOf = (uid) => warnsByUid.get(uid) ?? [];
 let sort = { key: null, dir: 1 }, filter = { method: '', source: '', text: '' }, anchor = null;
 const ui = {};
 
@@ -24,6 +29,7 @@ export function initTable() {
   ui.warn = el('div', { class: 'pts-warn' });
   ui.table = el('table', { id: 'pts-table' });
   ui.wrap = el('div', { class: 'table-wrap' }, ui.table);
+  ui.table.addEventListener('change', () => { cellChange = true; setTimeout(() => (cellChange = false), 0); }, true);
   tab.append(
     el('div', { class: 'pts-tools' },
       el('div', { class: 'row' }, 'Metode', ui.method, 'Kilde', ui.source, ui.text),
@@ -31,7 +37,8 @@ export function initTable() {
         el('button', { class: 'small', onclick: () => batchSuggest(), title: 'PDF-tekst / OCR / autonummer, med gjennomgang før noe endres' }, 'Foreslå ID for alle punkter uten ID'),
         el('button', { class: 'small', onclick: () => dtm(true) }, 'Z fra DTM (valgte)'),
         el('button', { class: 'small', onclick: () => dtm(false) }, 'Z fra DTM (alle)'),
-        el('button', { class: 'small', title: 'Finn dybder og høyder skrevet i merknadene og flytt dem til riktige felt', onclick: () => moveFromNotes() }, 'Flytt fra merknad…')),
+        el('button', { class: 'small', title: 'Finn dybder og høyder skrevet i merknadene og flytt dem til riktige felt', onclick: () => moveFromNotes() }, 'Flytt fra merknad…'),
+        el('button', { class: 'small', title: 'Lim inn en tabell (ID, Z, dybde …) fra Excel; radene matches på borpunkt-ID', onclick: () => pasteDialog() }, 'Lim inn fra Excel…')),
       el('details', {}, el('summary', {}, 'Nummerering og søk/erstatt'),
         el('div', { class: 'row' }, 'Prefiks', ui.prefix, 'Start', ui.start,
           el('button', { class: 'small', onclick: () => renumber(false), title: 'Alle synlige punkt, i tabellrekkefølge' }, 'Nummerer alle'),
@@ -51,7 +58,7 @@ export function initTable() {
       ui.warn),
     ui.wrap,
   );
-  on('change', render);
+  on('change', () => render());
   on('selection', ({ fromMap }) => { markSelection(); if (fromMap) scrollToSelection(); });
   on('settings-loaded', syncSettings);
   render();
@@ -71,29 +78,35 @@ function visible() {
     (!filter.source || (filter.source === '_map' ? !p.sourceImage : p.sourceImage === filter.source)) &&
     (!filter.text || `${p.id} ${p.idSuggestion ?? ''} ${p.note}`.toLowerCase().includes(filter.text)));
   if (sort.key) {
-    const val = (p) => (sort.key === 'methods' ? sortMethods(p.methods).join('+') : sort.key === 'source' ? sourceName(p) : p[sort.key] ?? '');
-    const coll = new Intl.Collator('nb', { numeric: true });
+    const val = (p) => (sort.key === 'methods' ? sortMethods(p.methods).join('+') : sort.key === 'source' ? sourceName(p) : DERIVED[sort.key] ? DERIVED[sort.key](p) ?? '' : p[sort.key] ?? '');
     pts = [...pts].sort((a, b) => {
       const x = val(a), y = val(b);
-      return sort.dir * (typeof x === 'number' && typeof y === 'number' ? x - y : coll.compare(String(x), String(y)));
+      return sort.dir * (typeof x === 'number' && typeof y === 'number' ? x - y : natCmp(x, y)); // natural: B2 before B10
     });
   }
   return pts;
 }
 
-function render() {
+let timer = 0, cellChange = false;
+function render(opts = {}) {
   if (!ui.table) return;
+  // A cell has focus or just changed (Tab after an edit): rebuild after the focus has moved, then restore it by key.
+  if (!opts.now && (cellChange || ui.table.contains(document.activeElement))) { clearTimeout(timer); timer = setTimeout(() => render({ now: true }), 0); return; }
   $('#point-count').textContent = app.doc.points.length ? `(${app.doc.points.length})` : '';
   const keep = document.activeElement?.dataset?.key;
   ui.method.replaceChildren(el('option', { value: '' }, 'Alle'), ...app.methods.map((m) => el('option', { value: m.id, selected: filter.method === m.id }, m.id)));
   ui.source.replaceChildren(el('option', { value: '' }, 'Alle'), el('option', { value: '_map', selected: filter.source === '_map' }, 'Kart (direkte)'),
     ...app.doc.images.map((i) => el('option', { value: i.id, selected: filter.source === i.id }, i.name)));
-  // Warnings: duplicate and missing IDs.
+  // Warnings (non-blocking): duplicate IDs, layer depths, missing Z; each line selects its point.
   const count = new Map();
   app.doc.points.forEach((p) => p.id && count.set(p.id.toUpperCase(), (count.get(p.id.toUpperCase()) ?? 0) + 1));
   const dups = [...count].filter(([, n]) => n > 1).map(([id]) => id);
-  const missing = app.doc.points.filter((p) => !p.id).length;
-  ui.warn.textContent = [dups.length ? `⚠ Like ID-er: ${dups.join(', ')}` : '', missing ? `⚠ ${missing} punkt uten bekreftet ID` : ''].filter(Boolean).join('   ');
+  const missing = app.doc.points.filter((p) => !p.id).length, warns = validate();
+  warnsByUid = new Map();
+  warns.forEach((w) => warnsByUid.set(w.uid, [...(warnsByUid.get(w.uid) ?? []), w.msg]));
+  ui.warn.replaceChildren(...(missing ? [el('div', {}, `⚠ ${missing} punkt uten bekreftet ID`)] : []),
+    ...(warns.length ? [el('details', { open: ui.warnOpen, ontoggle: (e) => (ui.warnOpen = e.target.open) }, el('summary', {}, `⚠ ${warns.length} advarsel${warns.length > 1 ? 'er' : ''} (${warnsByUid.size} punkt)`),
+      [...warns].sort((a, b) => natCmp(a.id, b.id)).map((w) => el('div', { class: 'warn-line', onclick: () => select([w.uid], true) }, el('strong', {}, w.id), ' ', w.msg)))] : []));
   const pts = visible();
   ui.table.replaceChildren(
     el('thead', {}, el('tr', {}, COLS.map(([k, label, isNum]) => el('th', { class: `sortable${isNum ? ' num' : ''}`, onclick: () => { sort = { key: k, dir: sort.key === k ? -sort.dir : 1 }; render(); } }, label + (sort.key === k ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''))))),
@@ -112,11 +125,17 @@ function row(p, dups) {
     onchange: (e) => setId(p, e.target.value),
   });
   const coord = (key) => input(key, fmt(p[key], key === 'Z' ? 2 : 2), { onchange: (e) => setCoord(p, key, e.target.value) });
-  return el('tr', { 'data-uid': p.uid, onclick: (e) => rowClick(e, p) },
+  const w = warnsByUid.get(p.uid);
+  return el('tr', { 'data-uid': p.uid, class: w ? 'has-warn' : '', title: w ? '⚠ ' + w.join('\n⚠ ') : '', onclick: (e) => rowClick(e, p) },
     el('td', {}, idIn),
     el('td', {}, el('div', { class: 'methods-cell', title: p.methods.map((m) => methodById(m)?.name ?? m).join(', ') + ' (klikk for å endre)', onclick: (e) => methodPopover(e, p) }, sortMethods(p.methods).map((m) => methodIcon(m)), el('span', {}, sortMethods(p.methods).join('+')))),
     el('td', { class: 'num' }, coord('E')), el('td', { class: 'num' }, coord('N')),
     el('td', { class: 'num z', title: [p.zSource, p.zDataset].filter(Boolean).join(' – ') }, coord('Z')),
+    el('td', { class: 'num z' }, input('maxd', fmt(maxDepth(p)), { title: 'Stoppdybde for undersøkelsen med størst dybde', onchange: (e) => setNum(p, e.target, (v) => { const s = deepest(p) ?? surveyOf(p, primary(p)); if (s) s.depth = v; }) })),
+    el('td', {}, el('select', { 'data-key': `${p.uid}:stop`, class: 'stop', title: 'Stoppkode for undersøkelsen med størst dybde', onchange: (e) => setStop(p, e.target.value) },
+      [['', '–'], ...app.stopCodes.map((c) => [c.code, c.code])].map(([v, t]) => el('option', { value: v, selected: v === stopCode(p), title: app.stopCodes.find((c) => c.code === v)?.name }, t)))),
+    el('td', { class: 'num z' }, input('peat', fmt(peatBottom(p)), { title: 'Bunn av lag Myr/torv (m under terreng)', onchange: (e) => setNum(p, e.target, (v) => setBottom(p, peatCode(), v)) })),
+    el('td', { class: 'num' }, String(p.strata?.length ?? 0)),
     el('td', { class: 'src', title: (p.sourceImage ? `${sourceName(p)}: x ${fmt(p.px, 1)}, y ${fmt(p.py, 1)}` : 'Plassert direkte i kartet') }, sourceName(p)),
     el('td', {}, el('input', { type: 'checkbox', checked: p.verified, onchange: (e) => edit(() => (p.verified = e.target.checked)) })),
     el('td', { class: 'note' }, input('note', p.note, { onchange: (e) => edit(() => (p.note = e.target.value)) })));
@@ -126,6 +145,18 @@ function setId(p, v) {
   v = v.trim();
   if (v === p.id && !p.idSuggestion) return;
   edit(() => { p.id = v; p.idSuggestion = null; });
+}
+
+// Number cell: empty clears, invalid text is refused.
+function setNum(p, input, set) {
+  const t = input.value.trim(), v = num(t);
+  if (t && v == null) { toast('Ugyldig tall', 'warn'); return render({ now: true }); }
+  edit(() => set(v));
+}
+function setStop(p, code) {
+  const s = deepest(p) ?? surveyOf(p, primary(p));
+  if (!s) return toast('Punktet har ingen metode', 'warn');
+  edit(() => (s.stop = code));
 }
 
 function setCoord(p, key, v) {
@@ -140,7 +171,7 @@ function setCoord(p, key, v) {
 }
 
 function rowClick(e, p) {
-  if (e.target.closest('input,.methods-cell')) return;
+  if (e.target.closest('input,select,.methods-cell')) return;
   if (e.shiftKey && anchor) {
     const pts = visible(), a = pts.findIndex((q) => q.uid === anchor), b = pts.findIndex((q) => q.uid === p.uid);
     const range = pts.slice(Math.min(a, b), Math.max(a, b) + 1).map((q) => q.uid);
@@ -149,6 +180,7 @@ function rowClick(e, p) {
   anchor = p.uid;
   if (e.ctrlKey || e.metaKey) return select(app.selection.includes(p.uid) ? app.selection.filter((u) => u !== p.uid) : [...app.selection, p.uid]);
   select([p.uid]);
+  if (app.mode === 'quick') return emit('quick-open', p.uid);
   const v = app.map.getView();
   if (Number.isFinite(p.E)) v.animate({ center: [p.E, p.N], resolution: Math.min(v.getResolution(), 0.5), duration: 300 });
 }
