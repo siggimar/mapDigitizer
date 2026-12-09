@@ -1,5 +1,5 @@
 // Map, base/overlay layers from config/layers.json, service checks, layer panel, UTM zone switch and search.
-import { app, on, emit, edit, $, el, toast, convert, ZONES, fmt, num, changed, dialog, transformOf } from './state.js';
+import { app, on, emit, edit, beginEdit, endEdit, $, el, toast, convert, ZONES, fmt, num, changed, dialog, transformOf } from './state.js';
 import { matrixToRough, roughMatrix, apply, fitAffine } from './georef.js';
 import { LABEL_FIELDS } from './labels.js';
 
@@ -251,7 +251,7 @@ function renderPointStyle() {
     el('div', { class: 'row', title: 'Markerer punkt der Z avviker fra Kartverkets DTM (hent DTM i Punkter-fanen). Avvik kan skyldes fylling eller utgraving – bare til informasjon.' },
       el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: s.dtmCompare, onchange: (e) => set('dtmCompare', e.target.checked) }), 'Avvik Z mot DTM over'),
       el('input', { type: 'text', size: 3, value: fmt(s.dtmLimit, 1), onchange: (e) => set('dtmLimit', num(e.target.value) ?? 2) }), 'm'),
-    el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: s.tiles, onchange: (e) => set('tiles', e.target.checked) }), 'Fargefelt bak symbolene (gult = ikke verifisert, grønt = verifisert)'),
+    el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: s.tiles, onchange: (e) => set('tiles', e.target.checked) }), el('span', { title: 'Gult = ikke verifisert, grønt = verifisert' }, 'Fargefelt bak symbolene')),
     el('h3', {}, 'Lupe'),
     el('div', { class: 'row' }, el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: s.loupe, onchange: (e) => set('loupe', e.target.checked) }), 'Vis lupe (L)'),
       el('select', { onchange: (e) => set('loupeZoom', +e.target.value) }, [3, 4, 6, 8, 12].map((z) => el('option', { value: z, selected: z === s.loupeZoom }, `${z}×`)))),
@@ -260,6 +260,7 @@ function renderPointStyle() {
 on('settings-loaded', () => { if ($('#point-style')) renderPointStyle(); });
 
 // Imported maps: name, visibility, opacity, lock, z-order (list order: top of the list is drawn on top).
+let opBefore = null; // opacity drag: snapshot from the first move, one undo step on release
 function renderImageList() {
   const list = $('#image-list');
   if (!list) return;
@@ -281,8 +282,8 @@ function renderImageList() {
           el('button', { class: 'iconbtn', title: 'Beskjær / roter', onclick: () => emit('crop-image', img.id) }, '✂'),
           el('button', { class: 'iconbtn danger', title: 'Fjern kartet', onclick: () => removeImage(img) }, '✕')),
         el('div', { class: 'bottom' },
-          el('span', {}, 'Opasitet'),
-          el('input', { type: 'range', min: 0, max: 100, value: String(Math.round(img.opacity * 100)), oninput: (e) => { img.opacity = e.target.value / 100; emit('render'); }, onchange: (e) => edit(() => (img.opacity = e.target.value / 100)) }),
+          el('span', { title: 'Gjennomsiktighet: 0 % = usynlig, 100 % = helt dekkende' }, 'Synlighet'),
+          el('input', { type: 'range', title: `${Math.round(img.opacity * 100)} %`, min: 0, max: 100, value: String(Math.round(img.opacity * 100)), oninput: (e) => { opBefore ??= beginEdit(); img.opacity = e.target.value / 100; emit('render'); }, onchange: () => { if (opBefore) endEdit(opBefore); opBefore = null; } }),
           el('span', { class: 'badge' + (t.type === 'rough' ? '' : ' ok'), title: 'Transformasjon' }, { rough: 'grov', shift: '1 pkt', helmert: 'Helmert', affine: 'affin', projective: 'projektiv' }[t.type]),
           el('span', {}, `${npts} pkt`)));
     }),

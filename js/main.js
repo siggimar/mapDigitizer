@@ -15,12 +15,13 @@ import { initLabels } from './labels.js';
 import { exportCsv, copyClipboard, exportGeoJson, exportKof, exportDxf, exportGeorefPng } from './export.js';
 import { exportTables } from './tables.js';
 
+// [name, short hint on the map, full help in the button tooltip]
 const MODES = {
-  pan: ['Panorer', 'Klikk et punkt for å velge det · dra for å flytte det'],
-  place: ['Grovplassering', 'Dra i kartet for å flytte · hjørner skalerer (Shift: behold forhold) · rund hank roterer (Shift: 5°-trinn)'],
-  gcp: ['Kontrollpunkt', 'Klikk et punkt i bildet, deretter samme punkt i kartet · dra markørene for å justere · Esc avbryter'],
-  digitize: ['Digitaliser', 'Klikk midt på borhullsymbolet · Alt+klikk: legg aktiv metode til punkt · Delete sletter · piltaster flytter'],
-  quick: ['Hurtigregistrering', 'Klikk et punkt · Enter lagrer og går til neste som mangler · Esc avbryter'],
+  pan: ['Panorer', 'Klikk for å velge · dra for å flytte', 'Klikk et punkt for å velge det · dra for å flytte det'],
+  place: ['Grovplassering', 'Dra, skaler i hjørnene, roter med hanken', 'Dra i kartet for å flytte · hjørner skalerer (Shift: behold forhold) · rund hank roterer (Shift: 5°-trinn)'],
+  gcp: ['Kontrollpunkt', 'Klikk i bildet, så i kartet', 'Klikk et punkt i bildet, deretter samme punkt i kartet · dra markørene for å justere · Esc avbryter'],
+  digitize: ['Digitaliser', 'Klikk midt på borhullsymbolet', 'Klikk midt på borhullsymbolet · Alt+klikk: legg aktiv metode til punkt · Delete sletter · piltaster flytter'],
+  quick: ['Hurtigregistrering', 'Enter lagrer og går til neste · Esc avbryter', 'Klikk et punkt · Enter lagrer og går til neste som mangler · tom Enter hopper over · Esc avbryter'],
 };
 
 export function setMode(mode) {
@@ -53,7 +54,7 @@ const ACTIONS = {
 };
 
 function initUi() {
-  $$('.modes button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  $$('.modes button').forEach((b) => { b.title += ` · ${MODES[b.dataset.mode][2]}`; b.addEventListener('click', () => setMode(b.dataset.mode)); });
   $$('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
   $('#panel-toggle').addEventListener('click', () => { document.body.classList.toggle('panel-collapsed'); setTimeout(() => app.map.updateSize(), 0); });
   $('#btn-undo').addEventListener('click', undo);
@@ -77,6 +78,7 @@ function initUi() {
     handle.addEventListener('pointerup', () => { handle.removeEventListener('pointermove', move); app.map.updateSize(); }, { once: true });
   });
   on('set-active-image', (id) => setActiveImage(id));
+  on('set-mode', (m) => setMode(m));
   on('zoom-image', (id) => { const img = app.doc.images.find((i) => i.id === id); if (img) zoomToImage(img); });
   on('crop-image', (id) => { const img = app.doc.images.find((i) => i.id === id); if (img) cropRotate(img); });
   document.addEventListener('keydown', keydown);

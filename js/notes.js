@@ -22,7 +22,7 @@ export async function moveFromNotes({ auto = false } = {}) {
   });
   const tick = (label, fn) => el('button', { type: 'button', class: 'small', onclick: () => rows.forEach(fn) }, label);
   const body = el('div', {},
-    el('p', { class: 'note', title: 'Målfeltet er gjettet ut fra teksten rundt tallet. Merknaden beholdes uendret.' }, `${props.length} tall i merknadene. Kryss av og velg målfelt – ingenting flyttes før du trykker «Flytt valgte».`),
+    el('p', { class: 'note', title: 'Målfeltet er gjettet ut fra teksten rundt tallet. Merknaden beholdes uendret.' }, `${props.length} tall i merknadene. Ingenting flyttes før «Flytt valgte».`),
     el('div', { class: 'row' }, tick('Kryss av alle med målfelt', (r) => (r.cb.checked = !!r.sel.value)), tick('Fjern alle kryss', (r) => (r.cb.checked = false))),
     el('div', { class: 'review-list' }, el('table', { class: 'note-moves' }, el('thead', {}, el('tr', {}, ['', 'ID', 'Merknad', 'Tall', 'Målfelt'].map((h) => el('th', {}, h)))), el('tbody', {}, rows.map((r) => r.tr)))));
   if (!(await dialog({ title: 'Flytt fra merknad?', body, wide: true, buttons: [{ label: 'Ikke nå', value: false }, { label: 'Flytt valgte', value: true, primary: true }] }))) return;

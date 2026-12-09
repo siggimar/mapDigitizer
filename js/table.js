@@ -49,7 +49,7 @@ export function initTable() {
         el('div', { class: 'field' }, el('span', {}, 'Søkeradius (pt)'), ui.radius),
         el('label', { class: 'row' }, ui.ocr, 'OCR (Tesseract) på rasterbilder'),
         el('label', { class: 'row' }, ui.ask, 'Spør om ID for hvert nytt punkt'),
-        el('p', { class: 'note' }, 'Vektor-PDF: nærmeste tekst som passer mønsteret. Raster: OCR rundt punktet. Ellers neste nummer. Forslag er bare forslag – Enter bekrefter.')),
+        el('p', { class: 'note', title: 'Vektor-PDF: nærmeste tekst som passer mønsteret. Raster: OCR rundt punktet. Ellers neste nummer.' }, 'Forslag bekreftes med Enter')),
       el('div', { class: 'row' },
         el('button', { class: 'small', onclick: () => setVerified(true) }, 'Merk valgte verifisert'),
         el('button', { class: 'small', onclick: () => setVerified(false) }, 'Fjern verifisert'),

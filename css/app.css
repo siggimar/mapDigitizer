@@ -57,7 +57,9 @@ main { flex: 1; display: flex; min-height: 0; }
 #imgview { flex: 1; display: flex; flex-direction: column; border-right: 3px solid var(--accent); min-width: 0; }
 #imgview[hidden] { display: none; }
 .imgview-head { background: var(--accent); color: #fff; padding: 3px 8px; display: flex; gap: 10px; font-size: 12px; align-items: baseline; }
-.imgview-head .hint { opacity: .85; }
+.imgview-head .hint { opacity: .85; flex: 1; }
+#imgview-done { background: #fff; color: var(--accent); border: 0; border-radius: 3px; padding: 1px 10px; font-weight: 600; cursor: pointer; }
+.opacity-row input[type=range] { flex: 1; }
 #imgmap { background: #9ca3af; }
 #map.mode-digitize, #map.mode-gcp, #imgmap { cursor: crosshair; }
 #modehint { position: absolute; left: 50%; transform: translateX(-50%); bottom: 10px; background: rgba(17,24,39,.82); color: #fff; padding: 4px 10px; border-radius: 6px; font-size: 12px; pointer-events: none; z-index: 5; max-width: 80%; text-align: center; }

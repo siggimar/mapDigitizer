@@ -62,7 +62,7 @@ async function confirmId(page, id) {
 }
 
 async function exportVia(page, action, button) {
-  const [dl] = await Promise.all([page.waitForEvent('download'), (async () => {
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }).catch(async (e) => { await page.screenshot({ path: path.join(OUT, `feil-${action}.png`) }); throw e; }), (async () => {
     await page.click('.menu-btn:has-text("Eksport")');
     await page.click(`[data-action="${action}"]`);
     if (button) await page.click(`dialog button:has-text("${button}")`);
@@ -164,6 +164,21 @@ async function rasterWorkflow(browser) {
   check('8 punkt digitalisert', pts.length === 8, `${pts.length}`);
   check('Alle punkt knyttet til bildet (pikselposisjon)', pts.every((p) => p.sourceImage && Number.isFinite(p.px)));
   compareHoles(pts, 'Raster');
+
+  // 5.1 «Ferdig» closes the split view (kept per image); G reopens it. 5.2 opacity slider for the active image.
+  const vis = () => page.evaluate(() => !document.querySelector('#imgview').hidden);
+  const v0 = await vis();
+  await page.click('#imgview-done');
+  const v1 = await vis(), done = await page.evaluate(() => bpdig.app.doc.images[0].splitDone === true && bpdig.app.mode === 'digitize');
+  await page.keyboard.press('g');
+  const v2 = await vis();
+  await page.keyboard.press('d');
+  check('«Ferdig» lukker delt visning, G åpner den igjen', v0 && !v1 && done && v2 && (await vis()), `${v0}/${v1}/${done}/${v2}`);
+  await page.evaluate(() => { const r = document.querySelector('#tab-georef .opacity-row input'); r.value = '40'; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); });
+  const op = await page.evaluate(() => [bpdig.app.doc.images[0].opacity, document.querySelector('#tab-georef .opacity-row .note').textContent]);
+  await page.keyboard.press('Control+z');
+  const opUndo = await page.evaluate(() => [bpdig.app.doc.images[0].opacity, document.querySelector('#tab-georef .opacity-row input').value, bpdig.app.doc.points.every((p) => p.id)]);
+  check('Gjennomsiktighet per bilde (slider, ett angresteg)', op[0] === 0.4 && op[1] === '40 %' && opUndo[1] === String(Math.round(opUndo[0] * 100)) && opUndo[0] !== 0.4 && opUndo[2], `${op} → ${opUndo}`);
 
   // Undo/redo of a deletion.
   await page.evaluate(async () => (await import(new URL('js/digitize.js', document.baseURI).href)).select([bpdig.app.doc.points[0].uid]));

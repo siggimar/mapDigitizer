@@ -175,7 +175,7 @@ export function buildPalette() {
   const pal = $('#palette');
   pal.replaceChildren(
     ...app.methods.map((m, i) => el('button', { class: m.id === app.activeMethod ? 'active' : '', title: `${m.name}${i < 10 ? ` (tast ${(i + 1) % 10})` : ''}`, onclick: () => setMethod(m.id) }, methodIcon(m.id), m.id)),
-    el('span', { class: 'hint' }, 'Klikk: nytt punkt · Alt+klikk: legg metode til punkt · Ctrl+klikk: velg flere'),
+    el('span', { class: 'hint', title: 'Klikk: nytt punkt · Alt+klikk: legg aktiv metode til punktet · Ctrl+klikk: velg flere · Delete sletter · piltaster flytter' }, 'Klikk: nytt punkt · Alt+klikk: legg til'),
   );
 }
 export function setMethod(id) {

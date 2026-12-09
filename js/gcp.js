@@ -22,7 +22,8 @@ export function initGcp() {
   on('render', () => { gcpLayer.changed(); imgMap?.render(); updateFields(); });
   on('change', renderTable);
   on('active-image', () => { clearPending(); sel = null; renderTab(); syncSplit(); });
-  on('mode', syncSplit);
+  on('mode', (m) => { if (m === 'gcp' && active()?.splitDone) delete active().splitDone; syncSplit(); }); // G reopens the split view
+  $('#imgview-done').onclick = splitDone;
   on('rough-changed', updateFields);
   on('loupe-markers', ({ ctx, S }) => { if (app.mode === 'gcp') gcpMarkersMap(ctx, S, true); });
   app.map.on('click', (e) => app.mode === 'gcp' && mapClick(e));
@@ -45,30 +46,34 @@ function buildTab() {
     el('option', { value: 'utm' }, 'EUREF89 UTM (arbeids-CRS)'),
     NGO_AXES.map((_, i) => el('option', { value: 27391 + i }, `NGO1948 akse ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][i]} (EPSG:${27391 + i})`)));
   ui.snap = el('input', { type: 'checkbox', checked: s.snap, onchange: (e) => { s.snap = e.target.checked; snapBroken = false; } });
+  let opBefore = null; // snapshot from the first move, so the whole drag is one undo step
+  ui.opacity = el('input', { type: 'range', min: 0, max: 100, title: 'Gjennomsiktighet for aktivt kart', oninput: (e) => { const img = active(); if (img) { opBefore ??= beginEdit(); img.opacity = e.target.value / 100; ui.opVal.textContent = `${e.target.value} %`; emit('render'); } }, onchange: () => { if (opBefore) endEdit(opBefore); opBefore = null; } });
+  ui.opVal = el('span', { class: 'note' });
+  ui.reopen = el('button', { class: 'small', hidden: true, title: 'Viser bildet ved siden av kartet igjen (samme som G)', onclick: () => { delete active()?.splitDone; emit('set-mode', 'gcp'); } }, 'Åpne delt visning');
   ui.split = el('input', { type: 'checkbox', checked: s.split ?? true, onchange: (e) => { s.split = e.target.checked; syncSplit(); } });
   ui.pending = el('div', { class: 'box' });
   ui.table = el('table', { id: 'gcp-table' });
   tab.append(
     el('div', { class: 'field' }, el('strong', {}, 'Aktivt kart'), ui.imageSel),
+    el('div', { class: 'field' }, el('span', {}, 'Synlighet'), el('div', { class: 'row opacity-row' }, ui.opacity, ui.opVal)),
     ui.status,
     el('h3', {}, 'Grovplassering'),
-    (ui.roughNote = el('div', { class: 'note warn' })),
+    (ui.roughNote = el('div', { class: 'note warn', title: 'Grovplasseringen brukes igjen hvis kontrollpunktene slås av.' })),
     el('div', { class: 'field' }, el('span', {}, 'Senter Ø / N'), el('div', { class: 'row' }, f('cx', 'Øst (m)'), f('cy', 'Nord (m)'))),
     el('div', { class: 'field' }, el('span', {}, 'Skala X / Y'), el('div', { class: 'row' }, f('sx', 'm per bildepiksel'), f('sy', 'm per bildepiksel'), el('span', { class: 'note' }, 'm/px'))),
     el('label', { class: 'row note' }, ui.lock, 'Lås forholdet mellom X og Y'),
     el('div', { class: 'field' }, el('span', {}, 'Rotasjon (°)'), f('rot', 'Grader mot klokka')),
     el('div', { class: 'field' }, el('span', {}, 'Fra målestokk'), el('div', { class: 'row' }, '1:', ui.scaleDen, 'DPI', ui.scanDpi, el('button', { class: 'small', onclick: scaleFromMap }, 'Sett skala'))),
-    el('div', { class: 'row' }, el('button', { class: 'small', onclick: () => withImage((img) => edit(() => initialPlacement(img))) }, 'Tilpass til kartvinduet'),
-      el('span', { class: 'note' }, 'I kartet: dra for å flytte, hjørner skalerer (Shift = behold forhold), rund hank roterer.')),
+    el('div', { class: 'row', title: 'I kartet (Grovplassering): dra for å flytte, hjørner skalerer (Shift = behold forhold), rund hank roterer.' },
+      el('button', { class: 'small', onclick: () => withImage((img) => edit(() => initialPlacement(img))) }, 'Tilpass til kartvinduet'), el('span', { class: 'note' }, 'eller dra i kartet')),
     el('h3', {}, 'Kontrollpunkter'),
     el('div', { class: 'field' }, el('span', {}, 'Transformasjon'), ui.method),
-    el('div', { class: 'field' }, el('span', {}, 'Koordinater i'), ui.inputCrs),
-    el('p', { class: 'note' }, 'NGO1948 → EUREF89 regnes om med proj4 (7-parameter) og er tilnærmet (typisk ~1 m).'),
-    el('label', { class: 'row' }, ui.split, 'Delt visning (bilde til venstre, kart til høyre)'),
+    el('div', { class: 'field', title: 'NGO1948 → EUREF89 regnes om med proj4 (7-parameter) og er tilnærmet (typisk ~1 m).' }, el('span', {}, 'Koordinater i'), ui.inputCrs),
+    el('div', { class: 'row' }, el('label', { class: 'row' }, ui.split, 'Delt visning (bilde | kart)'), ui.reopen),
     el('label', { class: 'row' }, ui.snap, 'Fest kartklikk til grensepunkt (Matrikkel)'),
     ui.pending,
     el('div', { style: 'overflow:auto' }, ui.table),
-    el('p', { class: 'note' }, 'Slå av et punkt for å bruke det som kontrollpunkt (residual vises, men det påvirker ikke tilpasningen). Piltaster flytter valgt punkt 1 skjermpiksel (Shift: 10).'),
+    el('p', { class: 'note', title: 'Et punkt uten kryss er bare kontrollpunkt: residualen vises, men det påvirker ikke tilpasningen. Piltaster flytter valgt punkt 1 skjermpiksel (Shift: 10).' }, 'Uten kryss: bare kontroll · piltaster flytter'),
   );
 }
 
@@ -110,7 +115,7 @@ function updateFields(force = false) {
     if (force || document.activeElement !== ui[k]) ui[k].value = fmt(r[k], d);
     ui[k].disabled = over || img.locked;
   }
-  ui.roughNote.textContent = over ? 'Overstyrt av kontrollpunktene (vises som grunnlag hvis punktene slås av).' : img.locked ? 'Kartet er låst.' : '';
+  ui.roughNote.textContent = over ? 'Overstyrt av kontrollpunktene.' : img.locked ? 'Kartet er låst.' : '';
 }
 
 function renderTab() {
@@ -130,6 +135,9 @@ on('change', () => { if (ui.imageSel && ui.imageSel.options.length !== Math.max(
 function renderTable() {
   if (!ui.table) return;
   const img = active();
+  ui.opacity.disabled = !img;
+  ui.opacity.value = String(Math.round((img?.opacity ?? 1) * 100));
+  ui.opVal.textContent = img ? `${ui.opacity.value} %` : '';
   if (!img) {
     ui.status.replaceChildren(el('span', { class: 'note' }, 'Ingen kart valgt.'));
     return ui.table.replaceChildren();
@@ -173,8 +181,8 @@ function renderPending() {
   };
   [e, n].forEach((i) => i.addEventListener('keydown', (ev) => ev.key === 'Enter' && (ev.preventDefault(), add())));
   const msg = pending.px != null
-    ? `Bildepunkt valgt (x ${fmt(pending.px, 1)}, y ${fmt(pending.py, 1)}). Klikk samme sted i kartet, eller skriv koordinater:`
-    : Number.isFinite(pending.E) ? `Kartpunkt valgt (Ø ${fmt(pending.E, 2)}, N ${fmt(pending.N, 2)}). Klikk samme sted i bildet.` : app.mode === 'gcp' ? 'Klikk et kjent punkt i bildet (venstre), deretter samme punkt i kartet.' : 'Velg Kontrollpunkt-verktøyet (G) for å legge inn punkter.';
+    ? `Bildepunkt (x ${fmt(pending.px, 1)}, y ${fmt(pending.py, 1)}): klikk i kartet eller skriv Ø/N`
+    : Number.isFinite(pending.E) ? `Kartpunkt (Ø ${fmt(pending.E, 2)}, N ${fmt(pending.N, 2)}): klikk samme sted i bildet` : app.mode === 'gcp' ? 'Klikk et kjent punkt i bildet, så i kartet' : 'Trykk G for å legge inn punkter';
   ui.pending.replaceChildren(el('div', { class: 'note' }, msg),
     ...(pending.px != null ? [el('div', { class: 'row' }, e, n, el('button', { class: 'small primary', onclick: add }, 'Legg til'), el('button', { class: 'small', onclick: () => { clearPending(); emit('render'); } }, 'Avbryt'))] : []));
 }
@@ -328,9 +336,20 @@ export function deleteSelectedGcp() {
 }
 
 // ---- Split view: the active image in its own pixel space ----
+// «Ferdig»: close the split view for this image (kept in the project); G or «Åpne delt visning» reopens it.
+function splitDone() {
+  const img = active();
+  if (!img) return;
+  img.splitDone = true;
+  app.dirty = true;
+  if (app.mode === 'gcp') emit('set-mode', 'pan'); else syncSplit();
+  toast('Delt visning lukket. Trykk G for å åpne den igjen.', 'ok');
+}
+
 function syncSplit() {
-  const img = active(), show = !!img && app.doc.settings.split && (app.mode === 'gcp' || app.mode === 'digitize') && app.rasters.has(img?.id);
+  const img = active(), show = !!img && app.doc.settings.split && (app.mode === 'gcp' || (app.mode === 'digitize' && !img.splitDone)) && app.rasters.has(img?.id);
   $('#imgview').hidden = !show;
+  if (ui.reopen) ui.reopen.hidden = !img?.splitDone || !app.doc.settings.split;
   if (show) {
     ensureImgMap();
     if (imgViewId !== img.id) {

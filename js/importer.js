@@ -214,10 +214,9 @@ async function pagePicker(name, count, thumb, isPdf) {
   const dpi = el('select', {}, [150, 200, 300].map((d) => el('option', { value: d, selected: d === (app.doc.settings.pdfDpi || 200) }, `${d} DPI`)));
   const prep = el('input', { type: 'checkbox' });
   const body = el('div', {},
-    count > 1 ? el('p', { class: 'note' }, 'Velg én eller flere sider. Hver side blir et eget kart.') : null,
+    count > 1 ? el('p', { class: 'note' }, 'Hver valgt side blir et eget kart.') : null,
     count > 1 ? pages : null,
-    isPdf ? el('div', { class: 'field' }, el('span', {}, 'Oppløsning'), dpi) : null,
-    isPdf ? el('p', { class: 'note' }, 'Høyere DPI gir skarpere kart, men bruker mer minne. Punktposisjoner lagres i bildepiksler for valgt DPI.') : null,
+    isPdf ? el('div', { class: 'field', title: 'Høyere DPI gir skarpere kart, men bruker mer minne. Punktposisjoner lagres i bildepiksler for valgt DPI.' }, el('span', {}, 'Oppløsning'), dpi) : null,
     el('label', { class: 'row' }, prep, 'Beskjær / roter etter import'));
   const ok = await dialog({ title: `Importer ${name}`, body, buttons: [{ label: 'Avbryt', value: false }, { label: 'Importer', value: true, primary: true }] });
   if (!ok) return null;
@@ -298,7 +297,7 @@ export async function cropRotate(img) {
   const body = el('div', {},
     el('div', { class: 'row' }, el('button', { type: 'button', onclick: () => rotate(270) }, '⟲ 90°'), el('button', { type: 'button', onclick: () => rotate(90) }, '⟳ 90°'),
       el('button', { type: 'button', onclick: () => { steps.length = 0; cur = r0.canvas; crop = null; redraw(); } }, 'Nullstill'), info),
-    el('p', { class: 'note' }, 'Dra et rektangel for å beskjære (f.eks. fjerne tegningshode). Plassering, punkter og kontrollpunkter følger med.'), view);
+    el('p', { class: 'note', title: 'F.eks. for å fjerne tegningshode. Plassering, punkter og kontrollpunkter følger med.' }, 'Dra et rektangel for å beskjære'), view);
   if (!(await dialog({ title: `Beskjær / roter «${img.name}»`, body, wide: true, buttons: [{ label: 'Avbryt', value: false }, { label: 'Bruk', value: true, primary: true }] }))) return;
   applyCrop();
   if (!steps.length) return;

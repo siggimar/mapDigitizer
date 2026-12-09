@@ -23,12 +23,14 @@ Every push to `main` publishes the site to **https://siggimar.github.io/mapDigit
 
 ## Workflow
 
+Help in the app is kept to one short line per part; hover over it (or over a mode button) for the details.
+
 | Step | Where | How |
 |---|---|---|
 | Import | «Importer kart» or drag files onto the map | PDF (page picker, 150/200/300 DPI), JPG, PNG, BMP, WebP, TIFF (multi-page picker). A GeoTIFF with a CRS, or an image dropped together with its world file (`.jgw/.pgw/.tfw/.wld`), is placed automatically. |
 | Crop/rotate | ✂ in the «Lag» tab (or tick it in the import dialog) | 90° steps and a crop rectangle, for example to drop the title block. Placement, control points and points follow. |
 | Rough placement | **M** | Drag the map to move it, drag a corner to scale (Shift keeps the aspect ratio), drag the round handle to rotate (Shift snaps to 5°). The «Georeferering» tab has numeric fields and «Fra målestokk 1:N + DPI». |
-| Control points | **G** | A split view opens: click a feature in the image (left), then the same feature in the map (right). You can also type its coordinates in EUREF89 UTM or NGO1948 axis I–VIII. Optional snapping to Matrikkel boundary points. Residuals (m) and RMS update live. Untick a point to use it as a check point. |
+| Control points | **G** | A split view opens: click a feature in the image (left), then the same feature in the map (right). You can also type its coordinates in EUREF89 UTM or NGO1948 axis I–VIII. Optional snapping to Matrikkel boundary points. Residuals (m) and RMS update live. Untick a point to use it as a check point. When the image is placed, **✓ Ferdig** in the split-view header closes it for that image (also while digitizing); **G** or «Åpne delt visning» brings it back. «Synlighet» sets the active image's opacity. |
 | Digitize | **D** | Pick a method in the palette (or keys 1–9, 0) and click the centre of each borehole symbol, in the main map or in the split view. Alt+click on an existing point adds the active method to it. An ID proposal appears pre-filled: Enter confirms it, typing overwrites it. |
 | Check | «Punkter» tab | Edit any cell inline, including Z, max depth, stop code and peat bottom. Sort (natural: B2 before B10) and filter, renumber («B1, B2…», or selected points in click order), find/replace. «Z fra DTM» fetches terrain heights, «Flytt fra merknad…» moves depths written in notes into fields, «Lim inn fra Excel…» pastes a table matched on ID. Non-blocking warnings (layer depths, missing Z, duplicate IDs) are listed and marked on the rows. |
 | Details | Select one point | Two small tables: investigations (method, top, stop depth, stop code) and interpreted layers (from, to, material, certainty). Tab between cells, Enter for the next or a new row. |
@@ -129,7 +131,7 @@ files/<fileId>/<name>        each imported original (PDF, TIFF, JPG …), unchan
     "epsg": 25833,
     "files":  [{ "id", "name", "type", "size" }],
     "images": [{ "id", "fileId", "name", "page", "dpi", "ops": [{"rot":90},{"crop":[x,y,w,h]}],
-                 "width", "height", "visible", "opacity", "locked",
+                 "width", "height", "visible", "opacity", "locked", "splitDone",   // splitDone: optional, split view closed with «Ferdig»
                  "georef": { "rough": {"cx","cy","sx","sy","rot"}, "method": "auto|helmert|affine|projective",
                              "gcps": [{ "px","py","E","N","on","input" }], "source" } }],
     "points": [{ "uid", "id", "methods": [], "px", "py", "sourceImage", "E", "N", "Z", "zSource", "zDataset", "zDtm",
@@ -173,10 +175,11 @@ The session is also autosaved to the browser's IndexedDB on every change (deboun
 ## Tests
 
 - `tests/georef.test.html`: open it in the browser (served). It fits Helmert, affine and projective transforms to points generated from known transforms, with and without noise, and checks the fitted parameters and residuals (24 checks).
-- `tests/e2e-workflow.js`: the full workflow in headless Chrome, driven through the UI with real mouse clicks (40 checks). It covers:
+- `tests/e2e-workflow.js`: the full workflow in headless Chrome, driven through the UI with real mouse clicks (42 checks). It covers:
   - import of a scanned/rotated PNG and a vector PDF
   - control points by clicking, and typed in UTM and NGO
   - rough-placement handles
+  - «Ferdig» closing the split view and G reopening it; the opacity slider as one undo step
   - digitizing with OCR and PDF-text ID proposals
   - every export format, checked against the truth to within 0.5 m
   - save, reload/restore and reopen, checked to be identical
@@ -195,7 +198,7 @@ The session is also autosaved to the browser's IndexedDB on every change (deboun
   Set `CHROME=<path to chrome.exe>` if Chrome is not in the default location.
 - `tests/make-testmap.js` generates the synthetic map `tests/data/testkart.pdf`: 1:2000, UTM33 grid crosses every 100 m, boreholes B1–B8 at known coordinates (`truth.json`). The e2e test makes the scanned PNG version from it. Outputs and screenshots go to `tests/data/out/`.
 
-Last run (2026-12-08): 24/24 unit tests and 40/40 workflow checks passed. Largest position error: 0.011 m on the scanned raster and 0.002 m on the vector PDF. OCR proposed the right ID for 8 of 8 boreholes on the synthetic scan.
+Last run (2026-12-09): 42/42 workflow checks and 68/68 borehole checks passed (24/24 unit tests on 2026-12-08). Largest position error: 0.011 m on the scanned raster and 0.002 m on the vector PDF. OCR proposed the right ID for 8 of 8 boreholes on the synthetic scan.
 
 ## Known limitations
 
