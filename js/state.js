@@ -1,8 +1,9 @@
 // Shared state, event bus, undo/redo, CRS definitions and small DOM helpers.
 import { apply, solveImage } from './georef.js';
+import { normalize } from './borehole.js';
 
-export const SCHEMA_VERSION = 1;
-export const APP_VERSION = '1.0.0';
+export const SCHEMA_VERSION = 2;
+export const APP_VERSION = '1.1.0';
 export const ZONES = { 25832: 'EUREF89 UTM32', 25833: 'EUREF89 UTM33', 25835: 'EUREF89 UTM35' };
 
 // CRS: EUREF89 UTM, WGS84 UTM (GeoTIFF), NGO1948 axes I–VIII (Oslo meridian; approximate datum shift).
@@ -23,7 +24,7 @@ export function newDoc(epsg = 25833) {
     epsg,
     files: [], // {id, name, type, size}
     images: [], // {id, fileId, name, page, dpi, ops, width, height, visible, opacity, locked, georef:{rough, gcps, method}}
-    points: [], // {uid, id, methods, px, py, sourceImage, E, N, Z, zSource, verified, note, idSuggestion}
+    points: [], // {uid, id, methods, surveys:[{method, top, depth, stop}], strata:[{from, to, material, certainty}], px, py, sourceImage, E, N, Z, zSource, zDtm, verified, note, idSuggestion, labelOffset}
     settings: {
       idPrefix: 'B', idStart: 1, idRegex: '^[A-Za-z]{0,3}\\d{1,4}[A-Za-z]?$', idRadius: 30, ocr: true, askId: true,
       csvSep: ';', csvDecimal: ',', symbolSize: 22, pointOpacity: 1, showLabels: true, tiles: true,
@@ -43,6 +44,8 @@ export const app = {
   selection: [], // point uids in click order
   activeImage: null,
   methods: [],
+  stopCodes: [],
+  materials: [],
   activeMethod: null,
   dirty: false,
   fileHandle: null,
@@ -124,6 +127,7 @@ export const pointByUid = (uid) => app.doc.points.find((p) => p.uid === uid);
 
 export function derive() {
   for (const p of app.doc.points) {
+    normalize(p);
     const img = p.sourceImage && imageById(p.sourceImage);
     if (img) [p.E, p.N] = apply(transformOf(img).M, p.px, p.py);
   }

@@ -8,6 +8,7 @@ import { initTable } from './table.js';
 import { initImporter, cropRotate } from './importer.js';
 import { initProject, save, openDialog, newProject, offerRestore, renderRecent } from './project.js';
 import { warmup } from './ocr.js';
+import { loadBoreholeConfig } from './borehole.js';
 import { exportCsv, copyClipboard, exportGeoJson, exportKof, exportDxf, exportGeorefPng } from './export.js';
 
 const MODES = {
@@ -107,7 +108,7 @@ function keydown(e) {
 }
 
 async function boot() {
-  await Promise.all([loadLayerConfig(), loadMethods()]);
+  await Promise.all([loadLayerConfig(), loadMethods(), loadBoreholeConfig()]);
   initMap();
   initOverlay();
   initDigitize();

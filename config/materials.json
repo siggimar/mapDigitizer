@@ -1,0 +1,14 @@
+[
+  {"code": "MYR", "name": "Myr/torv", "color": "#7c4a1e", "role": "peat"},
+  {"code": "FYL", "name": "Fyllmasse", "color": "#9ca3af"},
+  {"code": "MAT", "name": "Matjord", "color": "#4d7c0f"},
+  {"code": "LEI", "name": "Leire", "color": "#2563eb"},
+  {"code": "KVI", "name": "Kvikkleire/sprøbruddmateriale", "color": "#dc2626"},
+  {"code": "SIL", "name": "Silt", "color": "#0891b2"},
+  {"code": "SAN", "name": "Sand", "color": "#eab308"},
+  {"code": "GRU", "name": "Grus", "color": "#ea580c"},
+  {"code": "MOR", "name": "Morene", "color": "#65a30d"},
+  {"code": "STB", "name": "Stein/blokk", "color": "#78716c"},
+  {"code": "BER", "name": "Berg", "color": "#be185d", "role": "rock"},
+  {"code": "UKJ", "name": "Ukjent", "color": "#d1d5db"}
+]

@@ -1,11 +1,11 @@
 // End-to-end workflow in headless Chrome: import → georeference → digitize → export → save → reload/reopen.
-// Needs playwright-core (npm i playwright-core) and a running static server. Usage: node tests/e2e-workflow.js [baseUrl]
+// Needs playwright-core. Usage: node tests/e2e-workflow.js [baseUrl] (default: the repo served through Playwright routing, no server).
 const { chromium } = require('playwright-core');
 const fs = require('fs');
 const path = require('path');
+const { ORIGIN, CHROME, serveRepo } = require('./harness');
 
-const BASE = process.argv[2] || 'http://127.0.0.1:8765/';
-const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const BASE = process.argv[2] || ORIGIN;
 const DATA = path.join(__dirname, 'data'), OUT = path.join(DATA, 'out');
 fs.mkdirSync(OUT, { recursive: true });
 const truth = JSON.parse(fs.readFileSync(path.join(DATA, 'truth.json'), 'utf8'));
@@ -21,6 +21,7 @@ async function boot(page) {
 // Fresh context with the File System Access API hidden, so Save/Open use the download/upload fallback.
 async function newPage(browser) {
   const ctx = await browser.newContext({ viewport: { width: 1500, height: 900 }, acceptDownloads: true });
+  if (BASE === ORIGIN) await serveRepo(ctx);
   await ctx.addInitScript(() => { for (const k of ['showSaveFilePicker', 'showOpenFilePicker']) Object.defineProperty(window, k, { value: undefined, configurable: true }); });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('pageerror:', e.message));

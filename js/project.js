@@ -2,10 +2,21 @@
 import { app, on, emit, $, el, toast, dialog, download, newDoc, resetHistory, changed, SCHEMA_VERSION, APP_VERSION } from './state.js';
 import { rebuild } from './importer.js';
 import { resetView, applyLayerState } from './layers.js';
+import { moveFromNotes } from './notes.js';
 
 const TYPES = [{ description: 'Borpunkt-prosjekt', accept: { 'application/zip': ['.bpdig'] } }];
+// Keyed by the version being upgraded from; each step returns the next version.
 const MIGRATIONS = {
-  // 1: (j) => { /* change j.doc */ j.schemaVersion = 2; return j; },
+  // 1 → 2: one investigation per method (depth + stop code) and interpreted layers; notes are kept as they are.
+  1: (j) => {
+    for (const p of j.doc.points ?? []) {
+      p.surveys ??= (p.methods ?? []).map((m) => ({ method: m, top: null, depth: null, stop: '' }));
+      p.strata ??= [];
+    }
+    j.migratedFrom ??= 1;
+    j.schemaVersion = 2;
+    return j;
+  },
 };
 
 // ---- IndexedDB ----
@@ -83,6 +94,7 @@ async function applyProject(json, blobs, { name, handle = null, dirty = false } 
   app.dirty = dirty;
   updateSaved();
   toast(missing ? `${app.projectName} åpnet – ${missing} kart mangler originalfil` : `${app.projectName} åpnet`, missing ? 'warn' : 'ok');
+  if (json.migratedFrom) { toast(`${app.projectName} oppgradert fra versjon ${json.migratedFrom}`, 'ok'); moveFromNotes({ auto: true }); }
 }
 
 // ---- Save / open ----

@@ -1,0 +1,9 @@
+[
+  {"code": "AUS", "name": "Avsluttet uten stopp"},
+  {"code": "AB", "name": "Antatt berg", "rock": true},
+  {"code": "PB", "name": "Påvist berg", "rock": true},
+  {"code": "SB", "name": "Stein/blokk"},
+  {"code": "FG", "name": "Fast grunn"},
+  {"code": "AVB", "name": "Avbrutt"},
+  {"code": "UKJ", "name": "Ukjent"}
+]

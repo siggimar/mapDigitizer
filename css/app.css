@@ -188,6 +188,8 @@ dialog footer { display: flex; justify-content: flex-end; gap: 6px; margin-top: 
 .pages canvas { display: block; max-width: 120px; max-height: 160px; margin-bottom: 2px; }
 .prep-canvas { max-width: 100%; max-height: 60vh; display: block; margin: 0 auto; cursor: crosshair; border: 1px solid var(--line); }
 .review-list { max-height: 55vh; overflow: auto; }
+.note-moves td.note-text { white-space: normal; max-width: 360px; }
+mark { background: #fde68a; padding: 0 1px; border-radius: 2px; }
 
 /* OpenLayers tweaks */
 .ol-scale-line { left: auto; right: 8px; bottom: 8px; }

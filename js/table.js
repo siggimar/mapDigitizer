@@ -1,5 +1,6 @@
 // Point list: inline editing, two-way selection, sort/filter, renumbering, find/replace, warnings, Z from DTM.
-import { app, on, edit, $, el, fmt, num, toast, imageById, mapToPixel, methodById, sortMethods } from './state.js';
+import { app, on, edit, $, el, fmt, num, toast, dialog, imageById, mapToPixel, methodById, sortMethods } from './state.js';
+import { moveFromNotes } from './notes.js';
 import { methodIcon, select, deleteSelected } from './digitize.js';
 import { batchSuggest } from './ocr.js';
 
@@ -29,7 +30,8 @@ export function initTable() {
       el('div', { class: 'row' },
         el('button', { class: 'small', onclick: () => batchSuggest(), title: 'PDF-tekst / OCR / autonummer, med gjennomgang før noe endres' }, 'Foreslå ID for alle punkter uten ID'),
         el('button', { class: 'small', onclick: () => dtm(true) }, 'Z fra DTM (valgte)'),
-        el('button', { class: 'small', onclick: () => dtm(false) }, 'Z fra DTM (alle)')),
+        el('button', { class: 'small', onclick: () => dtm(false) }, 'Z fra DTM (alle)'),
+        el('button', { class: 'small', title: 'Finn dybder og høyder skrevet i merknadene og flytt dem til riktige felt', onclick: () => moveFromNotes() }, 'Flytt fra merknad…')),
       el('details', {}, el('summary', {}, 'Nummerering og søk/erstatt'),
         el('div', { class: 'row' }, 'Prefiks', ui.prefix, 'Start', ui.start,
           el('button', { class: 'small', onclick: () => renumber(false), title: 'Alle synlige punkt, i tabellrekkefølge' }, 'Nummerer alle'),
@@ -198,28 +200,46 @@ function setVerified(v) {
   edit(() => app.doc.points.forEach((p) => s.has(p.uid) && (p.verified = v)));
 }
 
-// Kartverket terrain heights (max 50 points per request); zSource marks them as DTM values.
-async function dtm(selectedOnly) {
+// Kartverket DTM (dtm1: bare ground, no vegetation or roofs), 50 points per request, one request at a time.
+// The value is kept in zDtm; Z is only set where it is empty, unless the user confirms overwriting.
+const DTM_URL = 'https://ws.geonorge.no/hoydedata/v1/datakilder/dtm1/punkt';
+export const DTM_SOURCE = 'terreng (DTM)';
+export async function dtm(selectedOnly) {
   const pts = (selectedOnly ? app.doc.points.filter((p) => app.selection.includes(p.uid)) : app.doc.points).filter((p) => Number.isFinite(p.E));
   if (!pts.length) return toast(selectedOnly ? 'Ingen punkter valgt' : 'Ingen punkter', 'warn');
   const res = new Map();
   try {
     for (let i = 0; i < pts.length; i += 50) {
       const batch = pts.slice(i, i + 50);
+      toast(`Henter DTM-høyder … ${i + batch.length}/${pts.length}`, 'info', 15000);
       const q = encodeURIComponent(JSON.stringify(batch.map((p) => [+p.E.toFixed(2), +p.N.toFixed(2)])));
-      const r = await fetch(`https://ws.geonorge.no/hoydedata/v1/punkt?koordsys=${app.doc.epsg}&punkter=${q}&geojson=false`);
+      const r = await fetch(`${DTM_URL}?koordsys=${app.doc.epsg}&punkter=${q}&geojson=false`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      (await r.json()).punkter.forEach((h, k) => res.set(batch[k].uid, h));
+      (await r.json()).punkter.forEach((h, k) => res.set(batch[k].uid, h.z));
     }
   } catch (e) {
-    return toast(`Høydetjenesten svarer ikke: ${e.message}`, 'err');
+    const blocked = e instanceof TypeError; // fetch gives TypeError for CORS, proxy and network failures
+    return dialog({ title: 'DTM-høyder kunne ikke hentes', body: el('p', {}, blocked ? 'Nettleseren fikk ikke kontakt med Kartverkets høydetjeneste (ws.geonorge.no). Kallet kan være blokkert av CORS, en brannmur/proxy eller nettverket.' : `Høydetjenesten svarte med feil: ${e.message}`) });
   }
-  let n = 0, miss = 0;
-  edit(() => pts.forEach((p) => {
-    const h = res.get(p.uid);
-    if (h && Number.isFinite(h.z)) { p.Z = Math.round(h.z * 100) / 100; p.zSource = 'terreng (DTM)'; p.zDataset = h.datakilde ?? null; n++; } else miss++;
+  const got = pts.filter((p) => Number.isFinite(res.get(p.uid))), miss = pts.length - got.length;
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const conflict = got.filter((p) => Number.isFinite(p.Z) && p.zSource !== DTM_SOURCE && Math.abs(p.Z - r2(res.get(p.uid))) > 0.005);
+  let overwrite = false;
+  if (conflict.length) {
+    const list = el('table', {}, el('tr', {}, el('th', {}, 'ID'), el('th', { class: 'num' }, 'Z nå'), el('th', { class: 'num' }, 'DTM')),
+      conflict.slice(0, 15).map((p) => el('tr', {}, el('td', {}, p.id || '?'), el('td', { class: 'num' }, fmt(p.Z)), el('td', { class: 'num' }, fmt(r2(res.get(p.uid)))))));
+    const v = await dialog({ title: 'Overskrive eksisterende Z?', body: el('div', {}, el('p', {}, `${conflict.length} punkt har allerede en annen Z.`), list, conflict.length > 15 ? el('p', { class: 'note' }, `… og ${conflict.length - 15} til`) : null),
+      buttons: [{ label: 'Avbryt', value: null }, { label: `Overskriv ${conflict.length}`, value: 'all' }, { label: 'Behold eksisterende Z', value: 'keep', primary: true }] });
+    if (!v) return;
+    overwrite = v === 'all';
+  }
+  let n = 0;
+  edit(() => got.forEach((p) => {
+    const z = r2(res.get(p.uid));
+    p.zDtm = z;
+    if (!Number.isFinite(p.Z) || p.zSource === DTM_SOURCE || overwrite) { p.Z = z; p.zSource = DTM_SOURCE; p.zDataset = 'dtm1'; n++; }
   }));
-  toast(`Z fra DTM for ${n} punkt${miss ? ` (${miss} utenfor dekning)` : ''}`, miss ? 'warn' : 'ok');
+  toast(`DTM hentet for ${got.length} punkt, Z satt for ${n}${miss ? ` · ${miss} utenfor dekning` : ''}`, miss ? 'warn' : 'ok', 6000);
 }
 export { render as renderTable };
 

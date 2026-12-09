@@ -247,7 +247,7 @@ function click(e) {
 export function placePoint(coord, viaImage = null) {
   commitIdPrompt();
   const where = viaImage ?? imageAt(coord);
-  const p = { uid: uid(), id: '', methods: [app.activeMethod], px: null, py: null, sourceImage: null, E: coord[0], N: coord[1], Z: null, zSource: '', verified: false, note: '', idSuggestion: null };
+  const p = { uid: uid(), id: '', methods: [app.activeMethod], surveys: [], strata: [], px: null, py: null, sourceImage: null, E: coord[0], N: coord[1], Z: null, zSource: '', verified: false, note: '', idSuggestion: null };
   if (where) Object.assign(p, { sourceImage: where.img.id, px: where.px, py: where.py });
   edit(() => app.doc.points.push(p));
   select([p.uid]);
