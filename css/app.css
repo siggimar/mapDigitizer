@@ -70,6 +70,13 @@ main { flex: 1; display: flex; min-height: 0; }
 #palette button.active { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
 #palette svg, .msym { width: 20px; height: 20px; flex: none; }
 #palette .hint { font-size: 11px; color: var(--muted); align-self: center; padding: 0 4px; }
+#quickbar { position: absolute; top: 8px; left: 46px; z-index: 6; background: rgba(255,255,255,.96); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; display: flex; gap: 6px; align-items: center; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+#quickbar[hidden] { display: none; }
+#map.mode-quick { cursor: pointer; }
+
+/* Quick-entry prompt on the map */
+.quick-prompt { background: #fff; border: 2px solid var(--accent); border-radius: 6px; padding: 3px 5px; box-shadow: 0 3px 12px rgba(0,0,0,.25); display: flex; gap: 6px; align-items: center; font-size: 12px; white-space: nowrap; }
+.quick-prompt input { width: 70px; font-weight: 700; text-align: right; }
 
 /* Panel */
 #panel-resize { width: 5px; cursor: col-resize; background: var(--line); }

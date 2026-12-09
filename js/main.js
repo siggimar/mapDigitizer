@@ -9,6 +9,7 @@ import { initImporter, cropRotate } from './importer.js';
 import { initProject, save, openDialog, newProject, offerRestore, renderRecent } from './project.js';
 import { warmup } from './ocr.js';
 import { loadBoreholeConfig } from './borehole.js';
+import { initQuick } from './quick.js';
 import { exportCsv, copyClipboard, exportGeoJson, exportKof, exportDxf, exportGeorefPng } from './export.js';
 
 const MODES = {
@@ -16,6 +17,7 @@ const MODES = {
   place: ['Grovplassering', 'Dra i kartet for å flytte · hjørner skalerer (Shift: behold forhold) · rund hank roterer (Shift: 5°-trinn)'],
   gcp: ['Kontrollpunkt', 'Klikk et punkt i bildet, deretter samme punkt i kartet · dra markørene for å justere · Esc avbryter'],
   digitize: ['Digitaliser', 'Klikk midt på borhullsymbolet · Alt+klikk: legg aktiv metode til punkt · Delete sletter · piltaster flytter'],
+  quick: ['Hurtigregistrering', 'Klikk et punkt · Enter lagrer og går til neste som mangler · Esc avbryter'],
 };
 
 export function setMode(mode) {
@@ -85,8 +87,8 @@ function keydown(e) {
   if (ctrl && k.toLowerCase() === 'z') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
   if (ctrl && k.toLowerCase() === 'y') { e.preventDefault(); return redo(); }
   if (ctrl || e.altKey) return;
-  const modeKey = { h: 'pan', m: 'place', g: 'gcp', d: 'digitize' }[k.toLowerCase()];
-  if (modeKey) return setMode(modeKey);
+  const modeKey = { h: 'pan', m: 'place', g: 'gcp', d: 'digitize', b: 'quick' }[k.toLowerCase()];
+  if (modeKey) { e.preventDefault(); return setMode(modeKey); } // no stray character in a field the mode opens
   if (k === 'Escape') {
     if (app.mode === 'gcp' && cancelPending()) return;
     if (app.selection.length) return select([]);
@@ -114,6 +116,7 @@ async function boot() {
   initDigitize();
   initGcp();
   initTable();
+  initQuick();
   initImporter();
   initProject();
   initUi();
