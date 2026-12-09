@@ -275,6 +275,103 @@ async function mapLabels(page) {
   await page.screenshot({ path: path.join(OUT, 'etiketter.png') });
 }
 
+// 6.4: every export variant; the CSV files are read back here and checked for values, decimal format and æøå.
+async function exports(page) {
+  console.log('\n== 6.4 Eksport (Excel, CSV, flat liste, mal, GeoJSON, DXF, KOF) og innlesing av CSV');
+  await page.evaluate(async () => { const s = await import(new URL('js/state.js', document.baseURI).href); s.edit(() => (bpdig.app.doc.points[0].note = 'Myr ved bekk; æøå ÆØÅ')); });
+  const doc = await page.evaluate(async () => {
+    const b = await import(new URL('js/borehole.js', document.baseURI).href);
+    return bpdig.app.doc.points.map((p) => ({ id: p.id, E: p.E, N: p.N, Z: p.Z, note: p.note, md: b.maxDepth(p), peat: b.peatBottom(p), surveys: p.surveys, strata: p.strata }));
+  });
+  const D = (id) => doc.find((p) => p.id === id);
+  const save = async (action, setup) => {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), (async () => {
+      await page.click('.menu-btn:has-text("Eksport")');
+      await page.click(`[data-action="${action}"]`);
+      if (setup) await setup();
+    })()]);
+    const file = path.join(OUT, dl.suggestedFilename());
+    await dl.saveAs(file);
+    return file;
+  };
+  // Validation warnings (B4: til < fra) come first; «Eksporter likevel» goes on.
+  const passWarnings = async () => {
+    const w = page.locator('dialog:has(h2:has-text("valideringsadvarsel"))');
+    await w.waitFor({ timeout: 5000 });
+    check('Eksport advarer om valideringsfeil først', /B4/.test(await w.innerText()));
+    await w.locator('button:has-text("Eksporter likevel")').click();
+  };
+  const readCsv = (file) => {
+    const buf = fs.readFileSync(file), text = buf.toString('utf8');
+    return { bom: buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, crlf: text.includes('\r\n'), rows: text.replace(/^\uFEFF/, '').trimEnd().split('\r\n').map((l) => splitCsv(l)) };
+  };
+  const splitCsv = (l) => { const out = []; let cur = '', q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === ';' && !q) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
+  const n = (s) => (s === '' ? null : +s.replace(',', '.'));
+
+  // Excel with the standard template: three sheets.
+  const xlsx = await save('xlsx', async () => { await page.locator('dialog:has(h2:has-text("Eksporter tabeller")) button:has-text("Eksporter likevel")').click(); });
+  const wb = await page.evaluate(async (b64) => {
+    const X = window.XLSX, w = X.read(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), { type: 'array', cellNF: true });
+    return { names: w.SheetNames, hull: X.utils.sheet_to_json(w.Sheets.Borehull, { header: 1 }), lag: X.utils.sheet_to_json(w.Sheets['Tolkede lag'], { header: 1 }), fmt: w.Sheets.Borehull.D2?.z };
+  }, fs.readFileSync(xlsx).toString('base64'));
+  check('Excel: arkene Borehull, Undersøkelser, Tolkede lag', wb.names.join() === 'Borehull,Undersøkelser,Tolkede lag', wb.names.join());
+  check('Excel: tall som tall med 2 desimaler, æøå i tekst', wb.hull[1][0] === 'B1' && wb.hull[1][3] === D('B1').Z && wb.fmt === '0.00' && wb.hull[1][6] === 'Myr ved bekk; æøå ÆØÅ', JSON.stringify(wb.hull[1]));
+  check('Excel: kote topp/bunn = Z − dybde', wb.lag.slice(1).every((r) => { const p = D(r[0]); return p.Z == null ? r[6] == null : Math.abs(r[6] - (p.Z - r[1])) < 0.006; }));
+
+  // CSV of all tables (zip): read back and compare.
+  const zipFile = await save('tablecsv', async () => { await page.locator('dialog:has(h2:has-text("Eksporter tabeller")) button:has-text("Eksporter likevel")').click(); });
+  const files = await page.evaluate(async (b64) => { const z = await JSZip.loadAsync(b64, { base64: true }), out = {}; for (const f of Object.values(z.files)) out[f.name] = await f.async('base64'); return out; }, fs.readFileSync(zipFile).toString('base64'));
+  for (const [name, b] of Object.entries(files)) fs.writeFileSync(path.join(OUT, name), Buffer.from(b, 'base64'));
+  const csv = Object.fromEntries(Object.keys(files).map((f) => [f.match(/_(\w+)\.csv$/)[1], readCsv(path.join(OUT, f))]));
+  check('CSV: én fil per tabell (borehull, undersokelser, lag)', Object.keys(csv).sort().join() === 'borehull,lag,undersokelser', Object.keys(csv).join());
+  check('CSV: UTF-8 med BOM, CRLF, semikolon', Object.values(csv).every((c) => c.bom && c.crlf && c.rows[0].length > 4));
+  const H = csv.borehull.rows, hdr = H[0], col = (k) => hdr.indexOf(k);
+  check('CSV Borehull: kolonner ID, Ø (E), N, Z, Z-kilde, EPSG, Merknad', hdr.join('|') === 'ID|Ø (E)|N|Z|Z-kilde|EPSG|Merknad', hdr.join('|'));
+  const rowB1 = H.find((r) => r[0] === 'B1'), rowB10 = H.find((r) => r[0] === 'B10');
+  check('CSV: desimalkomma med 2 desimaler', /^\d+,\d\d$/.test(rowB10[col('Z')]) && /^\d+,\d\d$/.test(rowB1[col('Ø (E)')]), `${rowB10[col('Z')]} ${rowB1[col('Ø (E)')]}`);
+  check('CSV: æøå og semikolon i tekst bevart', rowB1[col('Merknad')] === 'Myr ved bekk; æøå ÆØÅ');
+  check('CSV: verdier stemmer med prosjektet', H.slice(1).every((r) => { const p = D(r[0]); return Math.abs(n(r[1]) - p.E) < 0.006 && Math.abs(n(r[2]) - p.N) < 0.006 && (p.Z == null ? r[3] === '' : Math.abs(n(r[3]) - p.Z) < 0.006); }));
+  check('CSV: sortert naturlig på ID', H.slice(1).map((r) => r[0]).join() === 'B1,B2,B3,B4,B5,B6,B7,B8,B9,B10,B11,B12');
+  const U = csv.undersokelser.rows, nSurveys = doc.reduce((a, p) => a + p.surveys.length, 0);
+  check('CSV Undersøkelser: én rad per metode med stoppdybde og stoppkode', U.length - 1 === nSurveys && U.some((r) => r[0] === 'B4' && r[1] === 'TOT' && r[4] === '9,75' && r[5] === 'PB') && U.some((r) => r[2] === 'Prøveserie'), `${U.length - 1} rader`);
+  const Lr = csv.lag.rows;
+  check('CSV Tolkede lag: Myr/torv med fra/til og sikkerhet', Lr.some((r) => r[0] === 'B2' && r[1] === '0,00' && r[2] === '1,80' && r[3] === 'MYR' && r[4] === 'Myr/torv' && r[5] === 'Antatt'), Lr[1]?.join(';'));
+
+  // Flat list: one row per borehole.
+  const flat = readCsv(await save('flatcsv', async () => { await page.locator('dialog:has(h2:has-text("Eksporter tabeller")) button:has-text("Eksporter likevel")').click(); }));
+  const f4 = flat.rows.find((r) => r[0] === 'B4');
+  check('Flat liste: metodekoder samlet, maks dybde og bunn myr', flat.rows.length === 13 && flat.rows[0].join('|') === 'ID|Ø (E)|N|Z|Metoder|Maks dybde|Stoppkode|Bunn myr' && f4[4] === 'TOT+DRT+PRV' && f4[5] === '9,75' && f4[7] === '1,20', f4?.join(';'));
+
+  // Template: rename, reorder, drop a column, decimal point and 3 decimals; saved under a name.
+  const tplCsv = await save('flatcsv', async () => {
+    const dlg = page.locator('dialog:has(h2:has-text("Eksporter tabeller"))');
+    await dlg.locator('button:has-text("Ny mal…")').click();
+    const ed = page.locator('dialog:has(h2:has-text("Eksportmal"))');
+    await ed.locator('.field input[type=text]').first().fill('Testmal');
+    await ed.locator('.field select').selectOption('.');
+    await ed.locator('.field input[size="2"]').fill('3');
+    const fs4 = ed.locator('fieldset', { hasText: 'Flat liste' });
+    await fs4.locator('.tpl-col', { hasText: 'id' }).first().locator('input[type=text]').fill('Hull');
+    await fs4.locator('.tpl-col:has(span:text-is("Z"))').locator('button:has-text("▲")').click();
+    await fs4.locator('.tpl-col:has(span:text-is("stopCode"))').locator('input[type=checkbox]').uncheck();
+    await ed.locator('button:has-text("Lagre mal")').click();
+    await dlg.locator('button:has-text("Eksporter likevel")').click();
+  });
+  const T = readCsv(tplCsv), t4 = T.rows.find((r) => r[0] === 'B4');
+  check('Mal: nytt kolonnenavn, ny rekkefølge, kolonne fjernet', T.rows[0].join('|') === 'Hull|Ø (E)|Z|N|Metoder|Maks dybde|Bunn myr', T.rows[0].join('|'));
+  check('Mal: desimalpunktum og 3 desimaler', t4[5] === '9.750' && /^\d+\.\d{3}$/.test(t4[1]), t4.join(';'));
+  check('Mal lagret i prosjektet og nettleseren', await page.evaluate(() => (bpdig.app.doc.settings.templates ?? []).some((t) => t.name === 'Testmal') && localStorage.getItem('bpdig:templates').includes('Testmal')));
+
+  // GeoJSON with investigations and layers; DXF with depth text; KOF unchanged.
+  const gj = JSON.parse(fs.readFileSync(await save('geojson', async () => { await passWarnings(); await page.locator('dialog button:has-text("UTM")').click(); }), 'utf8'));
+  const g4 = gj.features.find((f) => f.properties.id === 'B4').properties;
+  check('GeoJSON: undersøkelser og lag med', g4.undersokelser.length === 3 && g4.undersokelser[0].stoppdybde === 9.75 && g4.undersokelser[0].stoppkode === 'PB' && g4.lag[0].materiale === 'MYR' && g4.maksDybde === 9.75 && g4.bunnMyr === 1.2, JSON.stringify(g4.undersokelser[0]));
+  const dxf = fs.readFileSync(await save('dxf', async () => { await passWarnings(); await page.locator('dialog button:has-text("Last ned")').click(); }), 'latin1');
+  check('DXF: tekst med dybde og myrdybde', dxf.includes('\n1\nd 9,75 myr 1,2\n') && dxf.includes('\n1\nmyr 1,8\n'), (dxf.match(/\n1\n(d [^\n]*|myr [^\n]*)/g) ?? []).slice(0, 3).join(' '));
+  const kof = fs.readFileSync(await save('kof', passWarnings), 'latin1').split('\r\n');
+  check('KOF som før: én 05-post per punkt', kof.filter((l) => l.startsWith(' 05 ')).length === 12 && kof[0].startsWith('-05'));
+}
+
 // Reload: the autosaved session (schema 2) restores with depths and layers.
 async function reload(page) {
   console.log('\n== Sideinnlasting: autolagret økt');
@@ -299,6 +396,7 @@ async function reload(page) {
     await details(page);
     await paste(page);
     await mapLabels(page);
+    await exports(page);
     await reload(page);
     await page.screenshot({ path: path.join(OUT, 'boreholes.png') });
   } catch (e) {

@@ -1,12 +1,10 @@
 // Quick entry (B): click a point, type a value, Enter saves and jumps to the next point missing it (natural ID order).
 import { app, on, emit, edit, $, el, fmt, num, toast, pointByUid } from './state.js';
-import { field, fieldKeys, natCmp, label } from './borehole.js';
+import { field, fieldKeys, label, idOrder } from './borehole.js';
 import { pointAtPixel, select } from './digitize.js';
 
 let overlay, current = null;
 export const quickField = () => field(app.doc.settings.quickField ?? 'peat') ?? field('peat');
-// Natural ID order; points without an ID come last.
-export const idOrder = (a, b) => (!label(a) - !label(b)) || natCmp(label(a), label(b));
 
 export function initQuick() {
   overlay = new ol.Overlay({ element: el('div', { class: 'quick-prompt' }), positioning: 'bottom-left', offset: [14, -14], stopEvent: true });

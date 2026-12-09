@@ -221,6 +221,12 @@ dialog footer { display: flex; justify-content: flex-end; gap: 6px; margin-top: 
 .paste-preview td.bad { color: var(--err); text-decoration: line-through; }
 .paste-preview tr.unknown td { color: var(--warn); }
 .overwrite { color: var(--err); font-weight: 600; }
+.tpl-tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 8px; max-height: 60vh; overflow: auto; }
+.tpl-tables fieldset { border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+.tpl-col { margin: 1px 0; flex-wrap: nowrap; }
+.tpl-col input[type=text] { flex: 1; }
+.tpl-col.off { opacity: .65; }
+.warn-list div { padding: 1px 0; }
 .note-moves td.note-text { white-space: normal; max-width: 360px; }
 mark { background: #fde68a; padding: 0 1px; border-radius: 2px; }
 

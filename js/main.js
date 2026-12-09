@@ -13,6 +13,7 @@ import { initQuick } from './quick.js';
 import { initDetails } from './details.js';
 import { initLabels } from './labels.js';
 import { exportCsv, copyClipboard, exportGeoJson, exportKof, exportDxf, exportGeorefPng } from './export.js';
+import { exportTables } from './tables.js';
 
 const MODES = {
   pan: ['Panorer', 'Klikk et punkt for å velge det · dra for å flytte det'],
@@ -47,6 +48,7 @@ function showTab(name) {
 
 const ACTIONS = {
   new: newProject, open: openDialog, save: () => save(false), saveas: () => save(true),
+  xlsx: () => exportTables('xlsx'), tablecsv: () => exportTables('csv'), flatcsv: () => exportTables('csv', 'flat'),
   csv: exportCsv, clipboard: copyClipboard, geojson: exportGeoJson, kof: exportKof, dxf: exportDxf, georefpng: exportGeorefPng,
 };
 

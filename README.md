@@ -30,8 +30,11 @@ Every push to `main` publishes the site to **https://siggimar.github.io/mapDigit
 | Rough placement | **M** | Drag the map to move it, drag a corner to scale (Shift keeps the aspect ratio), drag the round handle to rotate (Shift snaps to 5°). The «Georeferering» tab has numeric fields and «Fra målestokk 1:N + DPI». |
 | Control points | **G** | A split view opens: click a feature in the image (left), then the same feature in the map (right). You can also type its coordinates in EUREF89 UTM or NGO1948 axis I–VIII. Optional snapping to Matrikkel boundary points. Residuals (m) and RMS update live. Untick a point to use it as a check point. |
 | Digitize | **D** | Pick a method in the palette (or keys 1–9, 0) and click the centre of each borehole symbol, in the main map or in the split view. Alt+click on an existing point adds the active method to it. An ID proposal appears pre-filled: Enter confirms it, typing overwrites it. |
-| Check | «Punkter» tab | Edit any cell inline. Sort and filter, renumber («B1, B2…», or selected points in click order), find/replace. Duplicate and missing IDs are flagged. «Z fra DTM» fetches terrain heights. |
-| Export | «Eksport» | CSV (`;` and decimal comma by default), clipboard for Excel, GeoJSON (UTM or WGS84), KOF, DXF R12, and the georeferenced image as PNG + world file. |
+| Check | «Punkter» tab | Edit any cell inline, including Z, max depth, stop code and peat bottom. Sort (natural: B2 before B10) and filter, renumber («B1, B2…», or selected points in click order), find/replace. «Z fra DTM» fetches terrain heights, «Flytt fra merknad…» moves depths written in notes into fields, «Lim inn fra Excel…» pastes a table matched on ID. Non-blocking warnings (layer depths, missing Z, duplicate IDs) are listed and marked on the rows. |
+| Details | Select one point | Two small tables: investigations (method, top, stop depth, stop code) and interpreted layers (from, to, material, certainty). Tab between cells, Enter for the next or a new row. |
+| Quick entry | **B** | Opens a field at the first point missing the chosen value (default «Bunn myr»). Type the value, Enter saves and jumps to the next point missing it in natural ID order; an empty Enter skips, Esc stops. The value can also be Z, the stop depth of a method, or the bottom of a material. |
+| Labels | «Lag» tab → Borpunkter | Choose what labels show (ID, Z, stop depth, peat bottom, rock level), white outline or box, font size, overlap removal. Drag a label aside with the mouse (saved). Red rings mark points missing the quick-entry value; the status bar counts «Z: 23/41 · Myr: 15/41». Optional colours by peat depth and a Z-vs-DTM deviation check. |
+| Export | «Eksport» | Tables for import elsewhere (Excel or CSV, see below), CSV coordinate list (`;` and decimal comma by default), clipboard for Excel, GeoJSON (UTM or WGS84), KOF, DXF R12, and the georeferenced image as PNG + world file. |
 | Save | Ctrl+S / Ctrl+Shift+S | A `.bpdig` project file. Chrome/Edge save in place. Firefox downloads a copy. |
 
 Other keys: **H** pan, **Esc** cancel, **Delete** delete the selection, **arrow keys** nudge the selected point or control point by 1 screen pixel (Shift: 10), **L** loupe on/off, **Ctrl+Z / Ctrl+Y** undo/redo (every edit, including placement drags).
@@ -82,7 +85,7 @@ The view uses the selected UTM zone (EPSG:25832/25833/25835), so Kartverket's UT
 | NADAG (NGU) `https://geo.ngu.no/geoserver/nadag/ows`, layer `GBU_metode` | ✅ Open, CORS. Shows boreholes from about 1:15 000. |
 | Matrikkel WFS `wfs.matrikkelen-eiendomskart-teig`, `app:Teiggrensepunkt` (snapping) | ✅ WFS 2.0, GML 3.2. GetCapabilities without `version` gives HTTP 500, so the app always sends `version=2.0.0`. |
 | Geonorge `adresser/v1/sok` and `stedsnavn/v1/navn` | ✅ (`stedsnavn/v1/sok` does not exist; `/navn` is the search endpoint.) |
-| Kartverket `hoydedata/v1/punkt` (`punkter=[[E,N],…]`, at most 50 per request) | ✅ |
+| Kartverket `hoydedata/v1/datakilder/dtm1/punkt` (`punkter=[[E,N],…]`, at most 50 per request, CORS `*`) | ✅ (2026-12-09). `/punkt` returns the «best available» height (lake level, sea depth), so the app asks `dtm1` (bare-ground DTM) directly; `dom1` would include roofs and trees. |
 
 **To get aerial photos:** get a token from Norge i bilder (https://services.norgeibilder.no/token, requires a Norge digitalt agreement). Put it in `"token"` for the `nib` entry and fill in `"layer"` from that service's capabilities.
 
@@ -100,6 +103,15 @@ The view uses the selected UTM zone (EPSG:25832/25833/25835), so Kartverket's UT
 - The symbols are copied from GeoFeLa (`static/symbols/methods`). `symbols/ann.svg` («Annet») is a placeholder; replace it with the real symbol.
 - The tile behind each symbol is yellow (not verified) or green (verified). The colours are the CSS variables `--tile-unverified` and `--tile-verified` in `css/app.css`, and the tiles can be turned off in the «Lag» tab.
 
+## Stop codes and materials: `config/stopcodes.json`, `config/materials.json`
+
+```json
+[{"code": "PB", "name": "Påvist berg", "rock": true}, {"code": "FG", "name": "Fast grunn"}]
+[{"code": "MYR", "name": "Myr/torv", "color": "#7c4a1e", "role": "peat"}, {"code": "BER", "name": "Berg", "color": "#be185d", "role": "rock"}]
+```
+
+Names, codes and colours can be edited. The flags carry the definitions used across the app: **bunn myr** is the largest to-depth of layers with the `peat` material; **bergkote** is Z minus the top of the `rock` layer, or else Z minus the deepest stop depth whose stop code has `"rock": true`. **Maks dybde / stoppkode** come from the investigation with the largest stop depth. **Kote** is Z minus a depth (only where Z is known). The codes are this app's own; they are not NADAG or Field Manager codes.
+
 ## Project file `*.bpdig`
 
 A zip file:
@@ -112,7 +124,7 @@ files/<fileId>/<name>        each imported original (PDF, TIFF, JPG …), unchan
 `project.json`:
 
 ```js
-{ "format": "bpdig", "schemaVersion": 1, "appVersion": "1.0.0", "savedAt": "…", "name": "…",
+{ "format": "bpdig", "schemaVersion": 2, "appVersion": "1.1.0", "savedAt": "…", "name": "…",
   "doc": {
     "epsg": 25833,
     "files":  [{ "id", "name", "type", "size" }],
@@ -120,23 +132,43 @@ files/<fileId>/<name>        each imported original (PDF, TIFF, JPG …), unchan
                  "width", "height", "visible", "opacity", "locked",
                  "georef": { "rough": {"cx","cy","sx","sy","rot"}, "method": "auto|helmert|affine|projective",
                              "gcps": [{ "px","py","E","N","on","input" }], "source" } }],
-    "points": [{ "uid", "id", "methods": [], "px", "py", "sourceImage", "E", "N", "Z", "zSource", "zDataset",
+    "points": [{ "uid", "id", "methods": [], "px", "py", "sourceImage", "E", "N", "Z", "zSource", "zDataset", "zDtm",
+                 "surveys": [{ "method", "top", "depth", "stop" }],            // one investigation per method, depths in m below ground
+                 "strata": [{ "from", "to", "material", "certainty" }],        // interpreted layers (Sikker/Antatt/Usikker)
+                 "labelOffset": [dx, dy],                                      // label dragged aside, screen px
                  "verified", "note", "idSuggestion" }],
     "settings": { … }, "layers": { "base", "overlays" }, "view": { "center", "resolution", "rotation" } } }
 ```
 
-On open, each image is decoded again from its original file (same page, same DPI, same crop/rotate steps), so pixel coordinates match exactly. `E/N` in `points` are derived values, stored for convenience. Older files are upgraded by the `MIGRATIONS` table in `js/project.js`, keyed by `schemaVersion`.
+On open, each image is decoded again from its original file (same page, same DPI, same crop/rotate steps), so pixel coordinates match exactly. `E/N` in `points` are derived values, stored for convenience. Older files are upgraded by the `MIGRATIONS` table in `js/project.js`, keyed by `schemaVersion`, both when a file is opened and when an autosaved session is restored. Version 1 → 2 adds an empty investigation per method and an empty layer list, keeps every note as it is, and then offers «Flytt fra merknad?»: each number found in the notes, with a guessed target field (bunn myr, a method's stop depth or Z). Nothing is moved until you tick rows and press «Flytt valgte»; the move can be undone.
 
 The session is also autosaved to the browser's IndexedDB on every change (debounced) and every 30 s. On startup the app offers «Gjenopprett siste økt?». Recent projects are listed in the «Fil» menu (Chrome/Edge only, because Firefox cannot keep file handles).
 
 ## Export formats
 
+- **Tables (Excel / CSV)**: «Excel (.xlsx)…», «Tabeller som CSV…» and «Flat liste…» in the export menu. Sheets/files:
+  - `Borehull`: ID, Ø (E), N, Z, Z-kilde, EPSG, Merknad
+  - `Undersøkelser`: Borehull-ID, Metodekode, Metode, Dybde topp, Stoppdybde, Stoppkode (one row per method)
+  - `Tolkede lag`: Borehull-ID, Fra, Til, Materialkode, Materiale, Sikkerhet, Kote topp, Kote bunn
+  - `Flat liste`: one row per borehole with all method codes joined (`TOT+PRV`), max depth, stop code and peat bottom
+
+  CSV files use `;`, decimal comma, UTF-8 with BOM (so Excel shows æøå) and CRLF; several tables are zipped. Rows are in natural ID order. Excel is written with SheetJS (`lib/sheetjs`, loaded on first use); numbers are stored as numbers with the template's number of decimals.
+- Every export first lists validation warnings (layer depths, missing Z, duplicate IDs) and asks before going on.
+
 - **CSV**: first line `# Koordinatsystem: EUREF89 UTM33 (EPSG:25833)`, then `ID;Metoder;Ø (E);N;Z;Z-kilde;EPSG;Kildebilde;Verifisert;Merknad`. UTF-8 with BOM, CRLF. Methods are joined with `+`.
 - **Clipboard**: the same columns, tab-separated.
-- **GeoJSON**: coordinates in the working UTM zone with a `crs` member, or WGS84 (RFC 7946).
+- **GeoJSON**: coordinates in the working UTM zone with a `crs` member, or WGS84 (RFC 7946). Properties include `maksDybde`, `stoppkode`, `bunnMyr`, `bergkote`, `undersokelser` (method, top, stop depth, stop code) and `lag` (from, to, material, certainty).
 - **KOF**: one `05` record per point. Cols 2–3 `05`, 5–14 point name, 16–23 code (method codes), 25–36 X (north) `F12.3`, 38–48 Y (east) `F11.3`, 50–57 Z `F8.3` (blank if unknown). A `-05 …` template line comes first. Latin-1, CRLF.
-- **DXF R12** (AC1009): a POINT and a TEXT label per borehole, on a layer named after the primary method. Text height can be set in the export dialog.
+- **DXF R12** (AC1009): a POINT and a TEXT label per borehole, on a layer named after the primary method, plus a second, smaller TEXT line with stop depth and peat bottom (`d 12,3 myr 1,8`, each optional). Text height can be set in the export dialog.
 - **Georeferenced image**: a zip with a north-up PNG at the image's own resolution, a world file (`.pgw`) and an ESRI `.prj`.
+
+### Slik importerer du
+
+1. Velg **Eksport → Excel (.xlsx)…** (eller **Tabeller som CSV…**). Velg mal, format og hvilke tabeller som skal være med.
+2. Excel-filen har ett ark per tabell. CSV-filene åpnes riktig i norsk Excel ved dobbeltklikk (semikolon, desimalkomma, æøå).
+3. Importer arkene/filene i mottakersystemet og koble kolonnene der. Borehull-ID binder de tre tabellene sammen; dybder er meter under terreng.
+
+**Lage en mal** (f.eks. én for Field Manager og én for NADAG WebReg): i eksportdialogen trykker du **Ny mal…**. Gi malen et navn, velg desimaltegn og antall desimaler (standard 2), og for hver tabell: kryss av kolonnene som skal være med, skriv nytt kolonnenavn og flytt dem med ▲▼. **Lagre mal**. Malen lagres i prosjektfilen og i nettleseren, og kan velges, redigeres eller slettes ved neste eksport. Formatene til Field Manager og NADAG er ikke lagt inn ennå; maler for dem lages når importmalene foreligger.
 
 ## Tests
 
@@ -153,12 +185,12 @@ The session is also autosaved to the browser's IndexedDB on every change (deboun
   Run it with:
 
   ```
-  python serve.py 8765
   npm install --no-save playwright-core
-  node tests/e2e-workflow.js http://127.0.0.1:8765/
+  node tests/e2e-workflow.js
   ```
 
-  It also runs against the live site, with no local server: `node tests/e2e-workflow.js https://siggimar.github.io/mapDigitizer/`. The unit tests are at https://siggimar.github.io/mapDigitizer/tests/georef.test.html.
+  No web server is needed: `tests/harness.js` serves the repo to the browser through Playwright routing at `https://bpdig.test/` (no open port). It also runs against the live site: `node tests/e2e-workflow.js https://siggimar.github.io/mapDigitizer/`. The unit tests are at https://siggimar.github.io/mapDigitizer/tests/georef.test.html.
+- `tests/e2e-boreholes.js`: borehole data (`node tests/e2e-boreholes.js`): an old schema-1 project is migrated (nothing lost, note proposals shown), 10 peat depths by keyboard in quick mode (natural ID order), detail panel and table editing, a paste from Excel with an unknown ID and an overwrite, labels on the map, every export read back (values, decimal format, æøå), and DTM heights from Kartverket.
 
   Set `CHROME=<path to chrome.exe>` if Chrome is not in the default location.
 - `tests/make-testmap.js` generates the synthetic map `tests/data/testkart.pdf`: 1:2000, UTM33 grid crosses every 100 m, boreholes B1–B8 at known coordinates (`truth.json`). The e2e test makes the scanned PNG version from it. Outputs and screenshots go to `tests/data/out/`.
@@ -174,11 +206,11 @@ Last run (2026-12-08): 24/24 unit tests and 40/40 workflow checks passed. Larges
 - Rough placement is rotation plus a scale in each image axis, with no shear. GeoTIFFs and world files with shear terms are approximated, and control points override the rough placement.
 - Very large PDF pages are rendered at a lower DPI to stay under about 120 megapixels.
 - Norge i bilder needs a token (see above). The tile and WMS services are used directly from the browser, so corporate proxies that block them will show the warning bar.
-- The DTM height comes from Kartverket's terrain model (NN2000, `dtm1` on land) and is marked `zSource = "terreng (DTM)"`, with the dataset name in `zDataset`. It is the ground surface today, not necessarily the height at the time of the investigation.
+- The DTM height comes from Kartverket's terrain model (`dtm1`, NN2000, bare ground) and is marked `zSource = "terreng (DTM)"`. It is the ground surface today, not necessarily the height at the time of the investigation. The value is always kept in `zDtm`; an existing Z is only replaced after confirmation. Points outside DTM coverage (sea, some lakes) get no value.
 
 ## Libraries (in `lib/`, versions in `lib/VERSIONS.txt`)
 
-OpenLayers 10.11.0 · proj4js 2.23.0 · pdf.js 4.10.38 · UTIF.js 3.1.0 (+ pako 2.2.0) · JSZip 3.10.2 · Tesseract.js 5.1.1 (+ core 5.1.1 and the `eng` model, loaded only when OCR is first used).
+OpenLayers 10.11.0 · proj4js 2.23.0 · pdf.js 4.10.38 · UTIF.js 3.1.0 (+ pako 2.2.0) · JSZip 3.10.2 · Tesseract.js 5.1.1 (+ core 5.1.1 and the `eng` model, loaded only when OCR is first used) · SheetJS CE 0.20.3 (`xlsx.mini.min.js` from cdn.sheetjs.com, loaded on the first Excel export).
 
 ## Code layout
 
@@ -193,7 +225,14 @@ js/gcp.js       «Georeferering» panel: numeric rough placement, split view, co
 js/overlay.js   drawing transformed images (canvas layer, triangle mesh for projective), rough-placement handles
 js/digitize.js  method palette and symbols, points layer, placing/dragging/nudging, loupe, ID prompt
 js/ocr.js       ID proposals: PDF text, Tesseract OCR (lazy), auto-increment, batch review
-js/table.js     point list
+js/table.js     point list, Z from DTM
+js/borehole.js  borehole data: investigations, layers, derived values (bunn myr, maks dybde, bergkote), fields, validation, note parsing
+js/details.js   detail panel for one point (investigations and layers)
+js/quick.js     quick entry (B)
+js/paste.js     paste from Excel, matched on ID
+js/notes.js     «Flytt fra merknad?»
+js/labels.js    map labels, missing-value rings, peat colours, DTM deviation, status counters
+js/tables.js    table export (Excel/CSV), templates, validation warnings before export
 js/export.js    CSV, clipboard, GeoJSON, KOF, DXF, georeferenced PNG
 js/project.js   .bpdig save/open, IndexedDB autosave, recent projects
 ```

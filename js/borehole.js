@@ -5,7 +5,8 @@ export const CERTAINTY = ['Sikker', 'Antatt', 'Usikker'];
 const coll = new Intl.Collator('nb', { numeric: true, sensitivity: 'base' });
 export const natCmp = (a, b) => coll.compare(String(a ?? ''), String(b ?? ''));
 export const label = (p) => p.id || p.idSuggestion || '';
-export const byId = (a, b) => natCmp(label(a), label(b));
+// Natural ID order; points without an ID come last.
+export const idOrder = (a, b) => (!label(a) - !label(b)) || natCmp(label(a), label(b));
 
 export async function loadBoreholeConfig() {
   const get = async (url, fallback) => {

@@ -2,12 +2,15 @@
 import { app, el, dialog, download, toast, convert, ZONES, imageById, methodById, sortMethods, transformOf } from './state.js';
 import { apply, mul, describe } from './georef.js';
 import { drawRaster } from './overlay.js';
+import { label, maxDepth, stopCode, peatBottom, rockLevel, idOrder, stopByCode, materialByCode } from './borehole.js';
+import { confirmWarnings } from './tables.js';
 
 const crsName = (epsg) => `${ZONES[epsg] ?? 'EPSG'} (EPSG:${epsg})`;
 const codes = (p) => sortMethods(p.methods).join('+');
 const srcName = (p) => (p.sourceImage ? imageById(p.sourceImage)?.name ?? '' : 'kart');
 const latin1 = (s) => new Uint8Array([...s].map((c) => (c.charCodeAt(0) < 256 ? c.charCodeAt(0) : 63)));
-const exportable = () => app.doc.points.filter((p) => Number.isFinite(p.E) && Number.isFinite(p.N));
+const exportable = () => app.doc.points.filter((p) => Number.isFinite(p.E) && Number.isFinite(p.N)).sort(idOrder);
+const short = (v) => (Number.isFinite(v) ? v.toFixed(2).replace(/\.?0+$/, '').replace('.', ',') : '');
 const nameOf = (p, i) => p.id || p.idSuggestion || `P${i + 1}`;
 const stamp = () => new Date().toISOString().slice(0, 10);
 const baseName = () => (app.projectName || 'borpunkter').replace(/\.bpdig$/i, '').replace(/[^\wæøåÆØÅ.-]+/g, '_');
@@ -35,7 +38,11 @@ export function formatGeoJson(points, wgs84 = false) {
     features: points.map((p) => {
       const xy = wgs84 ? convert([p.E, p.N], epsg, 4326).map((v) => +v.toFixed(8)) : [+p.E.toFixed(3), +p.N.toFixed(3)];
       return { type: 'Feature', geometry: { type: 'Point', coordinates: Number.isFinite(p.Z) ? [...xy, p.Z] : xy },
-        properties: { id: p.id || null, metoder: sortMethods(p.methods), metodenavn: sortMethods(p.methods).map((m) => methodById(m)?.name ?? m), z: p.Z ?? null, zKilde: p.zSource || null, kildebilde: srcName(p), bildeX: p.px ?? null, bildeY: p.py ?? null, verifisert: !!p.verified, merknad: p.note || null } };
+        properties: { id: p.id || null, metoder: sortMethods(p.methods), metodenavn: sortMethods(p.methods).map((m) => methodById(m)?.name ?? m), z: p.Z ?? null, zKilde: p.zSource || null,
+          maksDybde: maxDepth(p), stoppkode: stopCode(p) || null, bunnMyr: peatBottom(p), bergkote: rockLevel(p),
+          undersokelser: (p.surveys ?? []).map((s) => ({ metode: s.method, metodenavn: methodById(s.method)?.name ?? s.method, dybdeTopp: s.top ?? null, stoppdybde: s.depth ?? null, stoppkode: s.stop || null, stoppkodeNavn: stopByCode(s.stop)?.name ?? null })),
+          lag: (p.strata ?? []).map((l) => ({ fra: l.from ?? null, til: l.to ?? null, materiale: l.material || null, materialnavn: materialByCode(l.material)?.name ?? null, sikkerhet: l.certainty || null })),
+          kildebilde: srcName(p), bildeX: p.px ?? null, bildeY: p.py ?? null, verifisert: !!p.verified, merknad: p.note || null } };
     }),
   };
   if (!wgs84) fc.crs = { type: 'name', properties: { name: `urn:ogc:def:crs:EPSG::${epsg}` } };
@@ -52,7 +59,9 @@ export function formatKof(points) {
 }
 
 const DXF_COLORS = [1, 3, 5, 6, 4, 2, 30, 140, 200, 7, 8, 9, 10, 50, 90, 170, 210, 240, 31, 151];
-export function formatDxf(points, textHeight = 1) {
+// Second text line under the ID: stop depth and peat bottom (Norwegian decimal comma).
+const depthText = (p, opt) => [opt.depth && Number.isFinite(maxDepth(p)) ? `d ${short(maxDepth(p))}` : '', opt.peat && Number.isFinite(peatBottom(p)) ? `myr ${short(peatBottom(p))}` : ''].filter(Boolean).join(' ');
+export function formatDxf(points, textHeight = 1, opt = { depth: true, peat: true }) {
   const layer = (p) => (sortMethods(p.methods)[0] ?? 'UKJENT').replace(/[^A-Za-z0-9_-]/g, '_');
   const layers = [...new Set(points.map(layer))];
   const g = (code, v) => `${code}\n${v}\n`;
@@ -66,6 +75,8 @@ export function formatDxf(points, textHeight = 1) {
     const z = Number.isFinite(p.Z) ? p.Z.toFixed(3) : '0.0', l = layer(p);
     s += g(0, 'POINT') + g(8, l) + g(10, p.E.toFixed(3)) + g(20, p.N.toFixed(3)) + g(30, z);
     s += g(0, 'TEXT') + g(8, l) + g(10, (p.E + textHeight * 0.6).toFixed(3)) + g(20, (p.N + textHeight * 0.3).toFixed(3)) + g(30, z) + g(40, textHeight) + g(1, nameOf(p, i));
+    const dt = depthText(p, opt);
+    if (dt) s += g(0, 'TEXT') + g(8, l) + g(10, (p.E + textHeight * 0.6).toFixed(3)) + g(20, (p.N - textHeight * 1.0).toFixed(3)) + g(30, z) + g(40, (textHeight * 0.8).toFixed(3)) + g(1, dt);
   });
   return s + g(0, 'ENDSEC') + g(0, 'EOF');
 }
@@ -73,6 +84,7 @@ export function formatDxf(points, textHeight = 1) {
 async function checkIds(points) {
   const missing = points.filter((p) => !p.id).length;
   if (!points.length) { toast('Ingen punkter å eksportere', 'warn'); return false; }
+  if (!(await confirmWarnings(points))) return false;
   if (!missing) return true;
   return dialog({ title: 'Punkter uten ID', body: `<p>${missing} av ${points.length} punkt har ikke bekreftet ID. Eksportere likevel?</p>`, buttons: [{ label: 'Avbryt', value: false }, { label: 'Eksporter', value: true, primary: true }] });
 }
@@ -124,10 +136,13 @@ export async function exportDxf() {
   const pts = exportable();
   if (!(await checkIds(pts))) return;
   const h = el('input', { type: 'text', value: '1,0' });
-  const body = el('div', {}, el('div', { class: 'field' }, el('span', {}, 'Teksthøyde (m)'), h), el('p', { class: 'note' }, 'Ett lag per metode (primærmetoden). POINT + TEXT per borpunkt. Koordinater i ' + crsName(app.doc.epsg) + '.'));
+  const dep = el('input', { type: 'checkbox', checked: true }), peat = el('input', { type: 'checkbox', checked: true });
+  const body = el('div', {}, el('div', { class: 'field' }, el('span', {}, 'Teksthøyde (m)'), h),
+    el('div', { class: 'field' }, el('span', {}, 'Tekst under ID'), el('div', { class: 'row' }, el('label', { class: 'row' }, dep, 'Stoppdybde'), el('label', { class: 'row' }, peat, 'Bunn myr'))),
+    el('p', { class: 'note', title: 'POINT + TEXT per borpunkt, ett lag per primærmetode.' }, 'Koordinater i ' + crsName(app.doc.epsg) + '.'));
   if (!(await dialog({ title: 'Eksporter DXF (R12)', body, buttons: [{ label: 'Avbryt', value: false }, { label: 'Last ned', value: true, primary: true }] }))) return;
   const th = parseFloat(h.value.replace(',', '.')) || 1;
-  download(new Blob([latin1(formatDxf(pts, th))], { type: 'application/dxf' }), `${baseName()}_${app.doc.epsg}_${stamp()}.dxf`);
+  download(new Blob([latin1(formatDxf(pts, th, { depth: dep.checked, peat: peat.checked }))], { type: 'application/dxf' }), `${baseName()}_${app.doc.epsg}_${stamp()}.dxf`);
 }
 
 // The active map rendered north-up at its own resolution, zipped with a world file and .prj.
