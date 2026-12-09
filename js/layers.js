@@ -1,6 +1,7 @@
 // Map, base/overlay layers from config/layers.json, service checks, layer panel, UTM zone switch and search.
 import { app, on, emit, edit, $, el, toast, convert, ZONES, fmt, num, changed, dialog, transformOf } from './state.js';
 import { matrixToRough, roughMatrix, apply, fitAffine } from './georef.js';
+import { LABEL_FIELDS } from './labels.js';
 
 let config = { base: [], overlays: [] };
 const entries = new Map(); // id -> {cfg, layer, error, kind}
@@ -237,7 +238,19 @@ function renderPointStyle() {
   $('#point-style').replaceChildren(
     el('div', { class: 'field' }, el('span', {}, 'Symbolstørrelse'), el('input', { type: 'range', min: 10, max: 44, value: String(s.symbolSize), oninput: (e) => set('symbolSize', +e.target.value) })),
     el('div', { class: 'field' }, el('span', {}, 'Synlighet'), el('input', { type: 'range', min: 0, max: 100, value: String(Math.round(s.pointOpacity * 100)), oninput: (e) => set('pointOpacity', e.target.value / 100) })),
-    el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: s.showLabels, onchange: (e) => set('showLabels', e.target.checked) }), 'Vis borhullsnummer'),
+    el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: s.showLabels, onchange: (e) => set('showLabels', e.target.checked) }), 'Vis etiketter'),
+    el('div', { class: 'row', title: 'Velg hva etiketten ved punktet viser, f.eks. «B12 | z 34,2 | myr 1,8»' }, el('span', { class: 'note' }, 'Etikett:'),
+      LABEL_FIELDS.map(([k, t]) => el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: s.labelFields.includes(k), onchange: (e) => set('labelFields', LABEL_FIELDS.map(([x]) => x).filter((x) => (x === k ? e.target.checked : s.labelFields.includes(x)))) }), t))),
+    el('div', { class: 'row' },
+      el('select', { title: 'Hvit kant (halo) eller hvit boks bak teksten', onchange: (e) => set('labelStyle', e.target.value) }, [['halo', 'Hvit kant'], ['box', 'Hvit boks']].map(([v, t]) => el('option', { value: v, selected: s.labelStyle === v }, t))),
+      el('input', { type: 'range', min: 8, max: 24, value: String(s.labelSize), title: 'Skriftstørrelse', oninput: (e) => set('labelSize', +e.target.value) }),
+      el('label', { class: 'row', title: 'Skjul etiketter som overlapper andre (valgte og flyttede etiketter prioriteres)' }, el('input', { type: 'checkbox', checked: s.declutter, onchange: (e) => set('declutter', e.target.checked) }), 'Fjern overlapp'),
+      el('button', { class: 'small', title: 'Etiketter kan dras til side med musa. Denne knappen legger alle tilbake.', onclick: () => edit(() => app.doc.points.forEach((p) => delete p.labelOffset)) }, 'Nullstill flyttede')),
+    el('label', { class: 'row', title: 'Hul rød ring rundt punkt som mangler feltet valgt i hurtigmodus (vises alltid i hurtigmodus)' }, el('input', { type: 'checkbox', checked: s.markMissing, onchange: (e) => set('markMissing', e.target.checked) }), 'Marker punkt som mangler verdi'),
+    el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: s.peatColors, onchange: (e) => set('peatColors', e.target.checked) }), 'Farge etter myrdybde'),
+    el('div', { class: 'row', title: 'Markerer punkt der Z avviker fra Kartverkets DTM (hent DTM i Punkter-fanen). Avvik kan skyldes fylling eller utgraving – bare til informasjon.' },
+      el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: s.dtmCompare, onchange: (e) => set('dtmCompare', e.target.checked) }), 'Avvik Z mot DTM over'),
+      el('input', { type: 'text', size: 3, value: fmt(s.dtmLimit, 1), onchange: (e) => set('dtmLimit', num(e.target.value) ?? 2) }), 'm'),
     el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: s.tiles, onchange: (e) => set('tiles', e.target.checked) }), 'Fargefelt bak symbolene (gult = ikke verifisert, grønt = verifisert)'),
     el('h3', {}, 'Lupe'),
     el('div', { class: 'row' }, el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: s.loupe, onchange: (e) => set('loupe', e.target.checked) }), 'Vis lupe (L)'),

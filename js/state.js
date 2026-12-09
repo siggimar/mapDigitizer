@@ -29,6 +29,8 @@ export function newDoc(epsg = 25833) {
       idPrefix: 'B', idStart: 1, idRegex: '^[A-Za-z]{0,3}\\d{1,4}[A-Za-z]?$', idRadius: 30, ocr: true, askId: true,
       csvSep: ';', csvDecimal: ',', symbolSize: 22, pointOpacity: 1, showLabels: true, tiles: true,
       loupe: true, loupeZoom: 6, snap: false, split: true, pdfDpi: 200,
+      labelFields: ['id'], labelStyle: 'halo', labelSize: 12, declutter: true, markMissing: false, quickField: 'peat',
+      peatColors: false, dtmCompare: false, dtmLimit: 2,
     },
     layers: { base: null, overlays: {} },
     view: null,

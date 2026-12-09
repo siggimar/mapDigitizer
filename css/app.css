@@ -73,6 +73,10 @@ main { flex: 1; display: flex; min-height: 0; }
 #quickbar { position: absolute; top: 8px; left: 46px; z-index: 6; background: rgba(255,255,255,.96); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; display: flex; gap: 6px; align-items: center; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
 #quickbar[hidden] { display: none; }
 #map.mode-quick { cursor: pointer; }
+#legend { position: absolute; left: 8px; bottom: 34px; z-index: 5; background: rgba(255,255,255,.94); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 11px; }
+#legend[hidden] { display: none; }
+#legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; border: 1px solid #fff; box-shadow: 0 0 0 1px #9ca3af; }
+#st-count { color: var(--text); font-weight: 600; }
 
 /* Quick-entry prompt on the map */
 .quick-prompt { background: #fff; border: 2px solid var(--accent); border-radius: 6px; padding: 3px 5px; box-shadow: 0 3px 12px rgba(0,0,0,.25); display: flex; gap: 6px; align-items: center; font-size: 12px; white-space: nowrap; }

@@ -224,16 +224,67 @@ async function paste(page) {
   await page.keyboard.press('Control+y');
 }
 
+// 3.1–3.6: labels on the map follow edits at once; content, style, dragging, overlap removal, missing rings, counters.
+async function mapLabels(page) {
+  console.log('\n== 3 Etiketter på kartet');
+  const L = () => page.evaluate(async () => { const l = await import(new URL('js/labels.js', document.baseURI).href); bpdig.app.map.renderSync(); return l.drawnLabels().map((b) => ({ ...b })); });
+  await page.evaluate(() => { const v = bpdig.app.map.getView(); v.cancelAnimations(); v.setCenter([270860, 7038640]); v.setResolution(0.25); });
+  await page.click('.tabs [data-tab="layers"]');
+  for (const t of ['Z', 'Bunn myr']) await page.locator('#point-style label', { hasText: new RegExp(`^${t}$`) }).locator('input').check();
+  let labels = await L();
+  const b3 = labels.find((b) => b.uid === 'u2');
+  check('Etikett kombinerer valgte verdier («B3 | z 41,5 | myr 1,1»)', b3?.text === 'B3 | z 41,5 | myr 1,1', b3?.text);
+  // Quick entry of Z: the label shows the new value at once.
+  await page.locator('#point-style label', { hasText: /^Bunn myr$/ }).locator('input').uncheck();
+  await page.keyboard.press('b');
+  await page.locator('#quickbar select').selectOption('Z');
+  await page.locator('.quick-prompt input').waitFor();
+  const who = await page.locator('.quick-prompt strong').innerText();
+  check('Teller i statuslinja (Z og myr)', /^Z: \d+\/12 · Myr: 12\/12/.test(await page.locator('#st-count').innerText()), await page.locator('#st-count').innerText());
+  await page.keyboard.type('33,3');
+  await page.keyboard.press('Enter');
+  labels = await L();
+  const uidWho = await page.evaluate((id) => bpdig.app.doc.points.find((p) => p.id === id).uid, who);
+  check('Etiketten oppdateres med en gang verdien legges inn', labels.find((b) => b.uid === uidWho)?.text === `${who} | z 33,3`, labels.find((b) => b.uid === uidWho)?.text);
+  check('Teller oppdatert', (await page.locator('#st-count').innerText()).startsWith('Z: '));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('h');
+  // Drag a label aside with the mouse; it is stored on the point.
+  labels = await L();
+  const lb = labels.find((b) => b.uid === 'u0'), box = await page.locator('#map').boundingBox();
+  await page.mouse.move(box.x + lb.x + 4, box.y + lb.y + lb.h / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + lb.x + 40, box.y + lb.y + lb.h / 2 + 30, { steps: 5 });
+  await page.mouse.up();
+  const off = await page.evaluate(() => bpdig.app.doc.points[0].labelOffset);
+  check('Etikett dratt til side og lagret på punktet', off && Math.abs(off[0] - 36) < 3 && Math.abs(off[1] - 30) < 3, JSON.stringify(off));
+  // Overlap removal: zoom out until labels collide.
+  await page.evaluate(() => { const v = bpdig.app.map.getView(); v.setResolution(2.5); });
+  const crowded = (await L()).length;
+  await page.locator('#point-style label', { hasText: 'Fjern overlapp' }).locator('input').uncheck();
+  const all = (await L()).length;
+  check('Overlappende etiketter fjernes, og kan slås av', crowded < all && all === 12, `${crowded} med / ${all} uten`);
+  await page.locator('#point-style label', { hasText: 'Fjern overlapp' }).locator('input').check();
+  await page.locator('#point-style select').first().selectOption('box');
+  await page.locator('#point-style label', { hasText: 'Farge etter myrdybde' }).locator('input').check();
+  check('Tegnforklaring for myrdybde vises', await page.locator('#legend').isVisible());
+  await page.evaluate(() => { const v = bpdig.app.map.getView(); v.setResolution(0.25); });
+  await page.locator('#point-style label', { hasText: 'Avvik Z mot DTM' }).locator('input').check();
+  const dev = await page.locator('#st-count').innerText();
+  check('Avvik Z mot DTM (> 2 m) telles som informasjon', /Avvik fra DTM: [1-9]/.test(dev), dev);
+  await page.screenshot({ path: path.join(OUT, 'etiketter.png') });
+}
+
 // Reload: the autosaved session (schema 2) restores with depths and layers.
 async function reload(page) {
   console.log('\n== Sideinnlasting: autolagret økt');
-  const before = JSON.stringify((await pts(page)).map(({ uid, surveys, strata, Z }) => ({ uid, surveys, strata, Z })));
+  const before = JSON.stringify((await pts(page)).map(({ uid, surveys, strata, Z, labelOffset }) => ({ uid, surveys, strata, Z, labelOffset })));
   await page.waitForTimeout(2000);
   await page.reload();
   await page.waitForFunction(() => window.bpdig);
   await page.locator('dialog button:has-text("Gjenopprett")').click();
   await page.waitForFunction(() => bpdig.app.doc.points.length === 12);
-  const after = JSON.stringify((await pts(page)).map(({ uid, surveys, strata, Z }) => ({ uid, surveys, strata, Z })));
+  const after = JSON.stringify((await pts(page)).map(({ uid, surveys, strata, Z, labelOffset }) => ({ uid, surveys, strata, Z, labelOffset })));
   check('Dybder, lag og Z gjenopprettet identisk', before === after);
   check('Ingen ny «Flytt fra merknad?» etter gjenoppretting av schema 2', !(await page.locator('dialog:has(h2:has-text("Flytt fra merknad?"))').count()));
 }
@@ -247,6 +298,7 @@ async function reload(page) {
     await dtm(page);
     await details(page);
     await paste(page);
+    await mapLabels(page);
     await reload(page);
     await page.screenshot({ path: path.join(OUT, 'boreholes.png') });
   } catch (e) {

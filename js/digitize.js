@@ -3,6 +3,7 @@ import { app, on, emit, edit, beginEdit, endEdit, refresh, $, el, uid, imageById
 import { apply, mul } from './georef.js';
 import { canvasLayer, screenMatrix, imageAt, drawImages } from './overlay.js';
 import { suggestId, nextAutoId } from './ocr.js';
+import { labelText, drawLabels, drawUnder, drawOver, labelAt } from './labels.js';
 
 const U = 24;
 const symbols = new Map(); // method id -> {path: Path2D, d, rule, box} | {img}
@@ -118,33 +119,23 @@ export function drawStack(ctx, p, cx, cy, px, { tiles = true, selected = false }
   return { x: left + px + rim + 3, y: upper + height / 2, top, bottom };
 }
 
-function drawLabel(ctx, text, x, y, size, suggestion) {
-  ctx.font = `${suggestion ? 'italic ' : ''}700 ${size}px system-ui, sans-serif`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = size / 3.5;
-  ctx.strokeStyle = '#fff';
-  ctx.strokeText(text, x, y);
-  ctx.fillStyle = suggestion ? '#b45309' : '#111';
-  ctx.fillText(text, x, y);
-}
-
 function drawPoints(ctx, fs) {
   const S = screenMatrix(fs), r = fs.pixelRatio, s = app.doc.settings, px = s.symbolSize * r;
-  const sel = new Set(app.selection);
+  const sel = new Set(app.selection), labels = [];
   ctx.globalAlpha = s.pointOpacity;
   const [w, h] = [ctx.canvas.width, ctx.canvas.height];
   for (const p of app.doc.points) {
     if (!Number.isFinite(p.E)) continue;
     const [x, y] = apply(S, p.E, p.N);
-    if (x < -100 || y < -100 || x > w + 100 || y > h + 100) continue;
+    if (x < -300 || y < -300 || x > w + 300 || y > h + 300) continue;
+    drawUnder(ctx, p, x, y, px);
     const a = drawStack(ctx, p, x, y, px, { tiles: s.tiles, selected: sel.has(p.uid) });
-    if (s.showLabels) {
-      const text = p.id || (p.idSuggestion ? p.idSuggestion + '?' : '');
-      if (text) drawLabel(ctx, text, a.x, a.y, Math.max(10, px * 0.55), !p.id);
-    }
+    drawOver(ctx, p, x, y, px);
+    const text = s.showLabels && labelText(p);
+    if (text) labels.push({ p, text, x: a.x, y: a.y, cx: x, cy: y });
   }
+  ctx.globalAlpha = 1;
+  drawLabels(ctx, labels, r); // after all symbols, so labels stay on top
 }
 
 // Hit test in CSS pixels against each symbol stack (topmost first).
@@ -198,6 +189,13 @@ export function setMethod(id) {
 let dragState = null;
 
 function down(e) {
+  // Drag a label aside (stored per point, in screen pixels from its default place).
+  const lu = ['pan', 'digitize', 'quick'].includes(app.mode) && !e.originalEvent.altKey && labelAt(e.pixel);
+  if (lu) {
+    const p = pointByUid(lu);
+    dragState = { label: p, before: beginEdit(), moved: false, start: e.pixel, orig: p.labelOffset ?? [0, 0] };
+    return true;
+  }
   if (!['pan', 'digitize'].includes(app.mode)) return false;
   const p = pointAtPixel(e.pixel);
   if (!p || e.originalEvent.altKey || e.originalEvent.ctrlKey || e.originalEvent.metaKey || e.originalEvent.shiftKey) return !!p;
@@ -209,13 +207,18 @@ function down(e) {
 function drag(e) {
   if (!dragState) return;
   dragState.moved = true;
+  if (dragState.label) {
+    const { label: p, start, orig } = dragState;
+    p.labelOffset = [orig[0] + e.pixel[0] - start[0], orig[1] + e.pixel[1] - start[1]];
+    return refresh();
+  }
   const [ox, oy] = dragState.offset;
   movePointTo(dragState.p, app.map.getCoordinateFromPixel([e.pixel[0] + ox, e.pixel[1] + oy]));
   refresh();
 }
 function up() {
   if (dragState) {
-    if (dragState.moved) { endEdit(dragState.before); select([dragState.p.uid]); }
+    if (dragState.moved) { endEdit(dragState.before); if (dragState.p) select([dragState.p.uid]); }
     dragState = null;
   }
   return false;

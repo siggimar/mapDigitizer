@@ -25,7 +25,7 @@ export function initQuick() {
 
 function renderBar() {
   const s = app.doc.settings, fd = quickField();
-  const sel = el('select', { title: 'Feltet du fyller inn', onchange: (e) => { s.quickField = e.target.value; close(); renderBar(); emit('render'); emit('quick-field'); } },
+  const sel = el('select', { title: 'Feltet du fyller inn', onchange: (e) => { s.quickField = e.target.value; close(); renderBar(); emit('render'); emit('quick-field'); next(null); } },
     fieldKeys().map((k) => el('option', { value: k, selected: k === fd.key }, field(k).label)));
   const pts = app.doc.points.filter(fd.applies), done = pts.filter((p) => Number.isFinite(fd.get(p))).length;
   $('#quickbar').replaceChildren(el('span', {}, 'Fyll inn'), sel, el('span', { class: 'note' }, `${done}/${pts.length}`),

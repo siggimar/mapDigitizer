@@ -2,6 +2,7 @@
 // Keyboard: Tab between cells; Enter goes to the next row, or adds a row on the last one.
 import { app, on, edit, $, el, fmt, num, toast, pointByUid, sortMethods } from './state.js';
 import { CERTAINTY, label, maxDepth, stopCode, peatBottom, rockLevel, validate } from './borehole.js';
+import { dtmDeviation } from './labels.js';
 
 const ui = {};
 let timer = 0, cellChange = false;
@@ -29,6 +30,7 @@ function render(opts = {}) {
   ui.box.replaceChildren(...[
     el('div', { class: 'det-head' }, el('strong', {}, label(p) || '(uten ID)'), el('span', { class: 'note' }, sum)),
     ...validate([p]).map((w) => el('div', { class: 'note warn' }, '⚠ ' + w.msg)),
+    dtmDeviation(p) != null ? el('div', { class: 'note', title: 'Kan skyldes fylling eller utgraving – bare til informasjon' }, `ℹ Z avviker ${fmt(dtmDeviation(p))} m fra DTM (${fmt(p.zDtm)})`) : null,
     el('table', { class: 'det' }, el('thead', {}, el('tr', {}, th('Undersøkelse'), th('Topp', 1), th('Stoppdybde', 1), th('Stoppkode'), th(''))),
       el('tbody', {}, p.surveys.map((s, i) => surveyRow(p, s, i)))),
     p.surveys.length ? null : el('button', { class: 'small', onclick: () => addSurvey(p) }, '+ Undersøkelse'),

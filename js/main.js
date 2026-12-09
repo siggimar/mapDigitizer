@@ -11,6 +11,7 @@ import { warmup } from './ocr.js';
 import { loadBoreholeConfig } from './borehole.js';
 import { initQuick } from './quick.js';
 import { initDetails } from './details.js';
+import { initLabels } from './labels.js';
 import { exportCsv, copyClipboard, exportGeoJson, exportKof, exportDxf, exportGeorefPng } from './export.js';
 
 const MODES = {
@@ -80,7 +81,8 @@ function initUi() {
 }
 
 function keydown(e) {
-  const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
+  // Shortcuts are off only while typing (text fields, lists); a focused checkbox, slider or button does not block them.
+  const typing = e.target.closest?.('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]), textarea, select, [contenteditable]');
   const k = e.key, ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && k.toLowerCase() === 's') { e.preventDefault(); return save(e.shiftKey); }
   if (ctrl && k.toLowerCase() === 'o') { e.preventDefault(); return openDialog(); }
@@ -118,6 +120,7 @@ async function boot() {
   initGcp();
   initTable();
   initDetails();
+  initLabels();
   initQuick();
   initImporter();
   initProject();
